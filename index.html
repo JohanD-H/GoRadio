@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GoRadio Automation</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #121417; color: #e4e6eb; max-width: 900px; margin: 20px auto; padding: 0 15px; }
+  .card { background: #1c1f24; border: 1px solid #2d323b; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  h2 { margin: 0 0 12px 0; font-size: 1.1rem; color: #8ab4f8; text-transform: uppercase; letter-spacing: 0.5px; }
+  .now-title { font-size: 1.5rem; font-weight: bold; margin: 4px 0; }
+  .now-artist { font-size: 1.1rem; color: #b0b3b8; }
+  .badge { background: #2d323b; padding: 2px 8px; border-radius: 4px; font-size: 0.8rem; color: #8ab4f8; }
+  progress { width: 100%; height: 12px; margin: 12px 0 6px 0; accent-color: #8ab4f8; }
+  .time-row { display: flex; justify-content: space-between; font-size: 0.9rem; color: #b0b3b8; }
+  button { background: #2d323b; color: #fff; border: 1px solid #444b57; padding: 6px 12px; border-radius: 5px; cursor: pointer; }
+  button:hover { background: #3b424e; }
+  button.primary { background: #1a73e8; border-color: #1a73e8; }
+  input { background: #121417; color: #fff; border: 1px solid #3b424e; padding: 7px 10px; border-radius: 5px; width: 65%; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.92rem; }
+  td, th { text-align: left; padding: 8px; border-bottom: 1px solid #2d323b; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h2>On Air <span id="np-cat" class="badge">-</span></h2>
+  <div id="np-title" class="now-title">Stopped</div>
+  <div id="np-artist" class="now-artist">-</div>
+  <progress id="np-bar" value="0" max="100"></progress>
+  <div class="time-row">
+    <span id="np-elapsed">0:00</span>
+    <span id="np-remaining">-0:00</span>
+  </div>
+  <div style="margin-top: 12px;">
+    <button class="primary" onclick="post('/api/skip')">Skip Track</button>
+    <button onclick="post('/api/queue/clear')">Clear Priority Queue</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Upcoming Priority Queue (Events & Manual Requests)</h2>
+  <table>
+    <thead><tr><th>#</th><th>Category</th><th>Artist</th><th>Title</th></tr></thead>
+    <tbody id="queue-body"><tr><td colspan="4">Queue empty (playing from rotation)</td></tr></tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Library Search & Play Next</h2>
+  <input id="search-box" type="text" placeholder="Search artist or title..." onkeyup="searchTracks()">
+  <table>
+    <thead><tr><th>Artist</th><th>Title</th><th>Category</th><th>Plays</th><th>Action</th></tr></thead>
+    <tbody id="search-body"></tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>Scheduled Events</h2>
+  <table>
+    <thead><tr><th>Time</th><th>Name</th><th>Script</th><th>Action</th></tr></thead>
+    <tbody id="events-body"></tbody>
+  </table>
+</div>
+
+<script>
+function fmt(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  const m = Math.floor(sec / 60);
+  const s = (sec % 60).toString().padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+async function post(url) {
+  await fetch(url, { method: 'POST' });
+  refreshStatus();
+}
+
+async function refreshStatus() {
+  const res = await fetch('/api/status');
+  const data = await res.json();
+  const np = data.now_playing;
+
+  document.getElementById('np-title').textContent = np.is_playing ? np.title : 'Waiting...';
+  document.getElementById('np-artist').textContent = np.is_playing ? np.artist : '-';
+  document.getElementById('np-cat').textContent = np.category || '-';
+  document.getElementById('np-bar').max = np.duration_sec || 100;
+  document.getElementById('np-bar').value = np.elapsed_sec || 0;
+  document.getElementById('np-elapsed').textContent = fmt(np.elapsed_sec);
+  document.getElementById('np-remaining').textContent = '-' + fmt(np.remaining_sec);
+
+  const qBody = document.getElementById('queue-body');
+  if (!data.queue || data.queue.length === 0) {
+    qBody.innerHTML = '<tr><td colspan="4">Queue empty (playing from rotation)</td></tr>';
+  } else {
+    qBody.innerHTML = data.queue.map((item, i) =>
+      `<tr><td>${i + 1}</td><td><span class="badge">${item.category || '-'}</span></td><td>${item.artist}</td><td>${item.title}</td></tr>`
+    ).join('');
+  }
+}
+
+async function searchTracks() {
+  const q = document.getElementById('search-box').value;
+  const res = await fetch('/api/tracks?q=' + encodeURIComponent(q));
+  const tracks = await res.json();
+  document.getElementById('search-body').innerHTML = (tracks || []).map(t =>
+    `<tr><td>${t.artist}</td><td>${t.title}</td><td>${t.category || '-'}</td><td>${t.play_count}</td>
+     <td><button onclick="post('/api/queue/add?id=${t.id}')">Play Next</button></td></tr>`
+  ).join('');
+}
+
+async function loadEvents() {
+  const res = await fetch('/api/events');
+  const events = await res.json();
+  document.getElementById('events-body').innerHTML = (events || []).map(e =>
+    `<tr><td>${e.trigger_time}</td><td>${e.name}</td><td>${e.script_path}</td>
+     <td><button onclick="post('/api/events/run?id=${e.id}')">Run Now</button></td></tr>`
+  ).join('');
+}
+
+setInterval(refreshStatus, 1000);
+refreshStatus();
+searchTracks();
+loadEvents();
+</script>
+</body>
+</html>
