@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,12 +16,14 @@ type RotationStep struct {
 	CategoryName    string
 	SelectionMode   string
 	ArtistRepeatMin int
+	TitleRepeatMin  int
 	TrackRepeatMin  int
 }
 
 func getActiveRotationSteps(db *sql.DB) ([]RotationStep, error) {
 	rows, err := db.Query(`
-		SELECT rs.category_id, c.name, rs.selection_mode, rs.artist_repeat_min, rs.track_repeat_min
+		SELECT rs.category_id, c.name, rs.selection_mode,
+		       rs.artist_repeat_min, COALESCE(rs.title_repeat_min, 120), rs.track_repeat_min
 		FROM rotation_steps rs
 		JOIN rotations r ON rs.rotation_id = r.id
 		JOIN categories c ON rs.category_id = c.id
@@ -35,11 +38,38 @@ func getActiveRotationSteps(db *sql.DB) ([]RotationStep, error) {
 	var steps []RotationStep
 	for rows.Next() {
 		var s RotationStep
-		if err := rows.Scan(&s.CategoryID, &s.CategoryName, &s.SelectionMode, &s.ArtistRepeatMin, &s.TrackRepeatMin); err == nil {
+		if err := rows.Scan(&s.CategoryID, &s.CategoryName, &s.SelectionMode, &s.ArtistRepeatMin, &s.TitleRepeatMin, &s.TrackRepeatMin); err == nil {
 			steps = append(steps, s)
 		}
 	}
 	return steps, nil
+}
+
+func getRecentlyPlayedArtists(db *sql.DB, minutes int, splitMulti bool) map[string]bool {
+	blocked := make(map[string]bool)
+	if minutes <= 0 {
+		return blocked
+	}
+
+	rows, err := db.Query(`
+		SELECT DISTINCT t.artist FROM play_history h
+		JOIN tracks t ON h.track_id = t.id
+		WHERE h.played_at > datetime('now', '-' || ? || ' minutes')
+	`, minutes)
+	if err != nil {
+		return blocked
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var rawArtist string
+		if rows.Scan(&rawArtist) == nil {
+			for _, a := range extractArtists(rawArtist, splitMulti) {
+				blocked[a] = true
+			}
+		}
+	}
+	return blocked
 }
 
 func pickTrackForStep(db *sql.DB, step RotationStep) (id int, path, artist, title string, duration float64, err error) {
@@ -51,25 +81,56 @@ func pickTrackForStep(db *sql.DB, step RotationStep) (id int, path, artist, titl
 		orderClause = "ORDER BY play_count ASC, RANDOM()"
 	}
 
+	splitMulti := loadConfig("config.json").SplitMultiArtists
+	blockedArtists := getRecentlyPlayedArtists(db, step.ArtistRepeatMin, splitMulti)
+
+	// 1. Primary Query: Enforce exact Artist+Title separation and Song Title separation in SQL,
+	//    pulling top 30 candidates so Go can filter multi-artist collisions cleanly.
 	query := fmt.Sprintf(`
 		SELECT id, file_path, artist, title, duration_sec FROM tracks
 		WHERE enabled = 1
 		  AND category_id = ?
 		  AND (last_played IS NULL OR last_played < datetime('now', '-' || ? || ' minutes'))
-		  AND artist NOT IN (
-			  SELECT DISTINCT t.artist FROM play_history h
+		  AND LOWER(TRIM(title)) NOT IN (
+			  SELECT DISTINCT LOWER(TRIM(t.title)) FROM play_history h
 			  JOIN tracks t ON h.track_id = t.id
 			  WHERE h.played_at > datetime('now', '-' || ? || ' minutes')
 		  )
-		%s LIMIT 1
+		  AND (LOWER(TRIM(artist)) || '|' || LOWER(TRIM(title))) NOT IN (
+			  SELECT DISTINCT (LOWER(TRIM(t.artist)) || '|' || LOWER(TRIM(t.title))) FROM play_history h
+			  JOIN tracks t ON h.track_id = t.id
+			  WHERE h.played_at > datetime('now', '-' || ? || ' minutes')
+		  )
+		%s LIMIT 30
 	`, orderClause)
 
-	err = db.QueryRow(query, step.CategoryID, step.TrackRepeatMin, step.ArtistRepeatMin).Scan(&id, &path, &artist, &title, &duration)
-
-	if err == sql.ErrNoRows {
-		fallback := fmt.Sprintf(`SELECT id, file_path, artist, title, duration_sec FROM tracks WHERE enabled = 1 AND category_id = ? %s LIMIT 1`, orderClause)
-		err = db.QueryRow(fallback, step.CategoryID).Scan(&id, &path, &artist, &title, &duration)
+	rows, qErr := db.Query(query, step.CategoryID, step.TrackRepeatMin, step.TitleRepeatMin, step.TrackRepeatMin)
+	if qErr == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var cID int
+			var cPath, cArtist, cTitle string
+			var cDur float64
+			if rows.Scan(&cID, &cPath, &cArtist, &cTitle, &cDur) == nil {
+				conflict := false
+				for _, a := range extractArtists(cArtist, splitMulti) {
+					if blockedArtists[a] {
+						conflict = true
+						break
+					}
+				}
+				if !conflict {
+					return cID, cPath, cArtist, cTitle, cDur, nil
+				}
+			}
+		}
 	}
+
+	// 2. Fallback 1: Same category, ignoring repeat timers
+	fallback := fmt.Sprintf(`SELECT id, file_path, artist, title, duration_sec FROM tracks WHERE enabled = 1 AND category_id = ? %s LIMIT 1`, orderClause)
+	err = db.QueryRow(fallback, step.CategoryID).Scan(&id, &path, &artist, &title, &duration)
+
+	// 3. Fallback 2: Category is empty, pick ANY enabled track in the database
 	if err == sql.ErrNoRows {
 		anyTrack := fmt.Sprintf(`SELECT id, file_path, artist, title, duration_sec FROM tracks WHERE enabled = 1 %s LIMIT 1`, orderClause)
 		err = db.QueryRow(anyTrack).Scan(&id, &path, &artist, &title, &duration)
@@ -103,7 +164,7 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			if err != nil || len(steps) == 0 {
 				steps = []RotationStep{{
 					CategoryID: 1, CategoryName: "Default",
-					SelectionMode: "least_recently_played", ArtistRepeatMin: 60, TrackRepeatMin: 240,
+					SelectionMode: "least_recently_played", ArtistRepeatMin: 60, TrackRepeatMin: 240, TitleRepeatMin: 120,
 				}}
 			}
 
@@ -130,8 +191,18 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			duration = dur
 		}
 
-		// 3. Update live NowPlayingState so scripts & Web UI see exact progress
+		// Verify file still exists on disk before logging or playing
+		if _, err := os.Stat(next.FilePath); errors.Is(err, os.ErrNotExist) {
+			fmt.Printf("[%s] [MISSING FILE] Disabling track: %s\n", time.Now().Format("15:04:05"), next.FilePath)
+			if next.TrackID > 0 {
+				_, _ = db.Exec(`UPDATE tracks SET enabled = 0 WHERE id = ?`, next.TrackID)
+			}
+			continue
+		}
+            
+		// 3. Update live NowPlayingState
 		engine.mu.Lock()
+		engine.skipRequested = false
 		engine.current = NowPlayingState{
 			IsPlaying:   true,
 			TrackID:     next.TrackID,
@@ -140,6 +211,7 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			Title:       next.Title,
 			Category:    next.Category,
 			DurationSec: duration,
+			SeekOffset:  0,
 			StartedAt:   time.Now(),
 		}
 		engine.mu.Unlock()
@@ -147,25 +219,52 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 		fmt.Printf("[%s] [%s] Now Playing: %s - %s (%.0fs)\n",
 			time.Now().Format("15:04:05"), next.Category, next.Artist, next.Title, duration)
 
-		// Log statistics if this track exists in the database
 		if next.TrackID > 0 {
 			_, _ = db.Exec(`INSERT INTO play_history (track_id) VALUES (?)`, next.TrackID)
 			_, _ = db.Exec(`UPDATE tracks SET play_count = play_count + 1, last_played = CURRENT_TIMESTAMP WHERE id = ?`, next.TrackID)
 		}
 
-		cmd := exec.Command("ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", next.FilePath)
-		if deviceName != "" {
-			cmd.Env = append(os.Environ(), "SDL_AUDIO_DEVICE_NAME="+deviceName)
+		// Inner loop handles Pause / Resume seamlessly via -ss offset
+		for {
+			if engine.IsPaused() {
+				time.Sleep(200 * time.Millisecond)
+				continue
+			}
+
+			engine.mu.Lock()
+			offset := engine.current.SeekOffset
+			engine.current.StartedAt = time.Now()
+			engine.mu.Unlock()
+
+			args := []string{"-nodisp", "-autoexit", "-loglevel", "quiet"}
+			if offset > 0.5 {
+				args = append(args, "-ss", fmt.Sprintf("%.2f", offset))
+			}
+			args = append(args, next.FilePath)
+
+			cmd := exec.Command("ffplay", args...)
+			if deviceName != "" {
+				cmd.Env = append(os.Environ(), "SDL_AUDIO_DEVICE_NAME="+deviceName)
+			}
+
+			engine.mu.Lock()
+			engine.activeCmd = cmd
+			engine.mu.Unlock()
+
+			_ = cmd.Run()
+
+			engine.mu.Lock()
+			engine.activeCmd = nil
+			wasPaused := engine.paused
+			engine.mu.Unlock()
+
+			// If killed because user clicked Pause, stay on this track; otherwise advance
+			if !wasPaused {
+				break
+			}
 		}
 
 		engine.mu.Lock()
-		engine.activeCmd = cmd
-		engine.mu.Unlock()
-
-		_ = cmd.Run()
-
-		engine.mu.Lock()
-		engine.activeCmd = nil
 		engine.current.IsPlaying = false
 		engine.mu.Unlock()
 	}

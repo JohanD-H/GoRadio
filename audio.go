@@ -7,53 +7,48 @@ import (
 	"strings"
 )
 
-func listAudioDevices() {
-	fmt.Println("Available Audio Playback Devices:")
+func getAudioDevices() []string {
+	var devices []string
 
 	if runtime.GOOS == "windows" {
-		// Query Windows Audio Endpoints directly (built-in PowerShell, zero dependencies)
 		psCmd := `Get-PnpDevice -Class AudioEndpoint -Status OK | Select-Object -ExpandProperty FriendlyName`
-		cmd := exec.Command("powershell", "-NoProfile", "-Command", psCmd)
-		out, err := cmd.Output()
+		out, err := exec.Command("powershell", "-NoProfile", "-Command", psCmd).Output()
 		if err != nil {
-			fmt.Printf("  Error listing devices: %v\n", err)
-			return
+			return devices
 		}
-
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		count := 0
-		for _, line := range lines {
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 			name := strings.TrimSpace(line)
-			// Filter out microphones/line-ins so only playback devices show
 			if name == "" || strings.HasPrefix(name, "Microphone") || strings.HasPrefix(name, "Stereo Mix") || strings.HasPrefix(name, "Virtual Microphone") {
 				continue
 			}
-			count++
-			fmt.Printf("  [%d] %s\n", count, name)
+			devices = append(devices, name)
 		}
-		return
+		return devices
 	}
 
 	if runtime.GOOS == "linux" {
-		// Works on both PulseAudio and PipeWire systems
-		cmd := exec.Command("pactl", "list", "sinks")
-		out, err := cmd.Output()
+		out, err := exec.Command("pactl", "list", "sinks").Output()
 		if err != nil {
-			fmt.Println("  Could not query PulseAudio/PipeWire sinks (is pactl installed?)")
-			return
+			return devices
 		}
-
-		count := 0
 		for _, line := range strings.Split(string(out), "\n") {
 			trimmed := strings.TrimSpace(line)
 			if strings.HasPrefix(trimmed, "Description:") {
-				desc := strings.TrimSpace(strings.TrimPrefix(trimmed, "Description:"))
-				count++
-				fmt.Printf("  [%d] %s\n", count, desc)
+				devices = append(devices, strings.TrimSpace(strings.TrimPrefix(trimmed, "Description:")))
 			}
 		}
+	}
+	return devices
+}
+
+func listAudioDevices() {
+	fmt.Println("Available Audio Playback Devices:")
+	devs := getAudioDevices()
+	if len(devs) == 0 {
+		fmt.Println("  (Using OS default output)")
 		return
 	}
-
-	fmt.Println("  Use your OS sound settings name with -device \"Device Name\"")
+	for i, d := range devs {
+		fmt.Printf("  [%d] %s\n", i+1, d)
+	}
 }

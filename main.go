@@ -10,6 +10,17 @@
     - Find the sound device name: go run . -devices
     - Play throught specific sound card: o run . -play -device "CABLE Input (VB-Audio Virtual Cable)"
 
+    To compile:
+
+    # Windows 64-bit
+    $env:GOOS="windows"; $env:GOARCH="amd64"; go build -o goradio-windows.exe
+
+    # Linux 64-bit
+    $env:GOOS="linux"; $env:GOARCH="amd64"; go build -o goradio-linux
+
+    # macOS (Apple Silicon & Intel)
+    $env:GOOS="darwin"; $env:GOARCH="arm64"; go build -o goradio-macos-arm64
+
 */
 
 package main
@@ -22,17 +33,17 @@ import (
 )
 
 func main() {
+	cfgFile := flag.String("config", "config.json", "Path to configuration file")
 	scanPath := flag.String("scan", "", "Directory path to scan for audio files")
 	category := flag.String("category", "", "Optional category name to assign to all scanned files")
-	play := flag.Bool("play", false, "Start the auto-DJ playback loop")
-	dbPath := flag.String("db", "radio.db", "Path to SQLite database file")
-	deleteDB := flag.Bool("delete", false, "Delete the existing database file before running")
-    clean := flag.Bool("clean", false, "Remove tracks from database whose files no longer exist on disk")
 	verbose := flag.Bool("v", false, "Print every track individually during scanning")
+	play := flag.Bool("play", false, "Start the auto-DJ playback loop")
+	dbPath := flag.String("db", "", "Path to SQLite database file (overrides config.json)")
+	deleteDB := flag.Bool("delete", false, "Delete the existing database file before running")
+	clean := flag.Bool("clean", false, "Remove tracks from database whose files no longer exist on disk")
 	listDevs := flag.Bool("devices", false, "List available audio playback devices and exit")
-	deviceName := flag.String("device", "", "Audio output device name (e.g., \"CABLE Input (VB-Audio Virtual Cable)\")")
-	port := flag.Int("port", 8080, "Port for the Web UI")
-    
+	deviceName := flag.String("device", "", "Audio output device name (overrides config.json)")
+	port := flag.Int("port", 0, "Port for the Web UI (overrides config.json)")
 	flag.Parse()
 
 	if *listDevs {
@@ -40,14 +51,25 @@ func main() {
 		return
 	}
 
-	if *deleteDB {
-		if err := os.Remove(*dbPath); err != nil && !os.IsNotExist(err) {
-			log.Fatalf("Failed to delete database %s: %v", *dbPath, err)
-		}
-		fmt.Println("Deleted existing database:", *dbPath)
+	cfg := loadConfig(*cfgFile)
+	if *dbPath != "" {
+		cfg.DBPath = *dbPath
+	}
+	if *deviceName != "" {
+		cfg.AudioDevice = *deviceName
+	}
+	if *port > 0 {
+		cfg.WebPort = *port
 	}
 
-	db, err := initDB(*dbPath)
+	if *deleteDB {
+		if err := os.Remove(cfg.DBPath); err != nil && !os.IsNotExist(err) {
+			log.Fatalf("Failed to delete database %s: %v", cfg.DBPath, err)
+		}
+		fmt.Println("Deleted existing database:", cfg.DBPath)
+	}
+
+	db, err := initDB(cfg.DBPath)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -68,10 +90,12 @@ func main() {
 		fmt.Println("Scan complete.")
 	}
 
-	if *play {
+	// Start playback if -play was passed OR if auto_play is enabled (and we aren't just running a CLI scan/clean)
+	shouldPlay := *play || (cfg.AutoPlay && *scanPath == "" && !*clean)
+	if shouldPlay {
 		engine := &PlayerEngine{}
 		go startEventScheduler(db, engine)
-		go startWebServer(db, engine, *port)
-		startPlaybackLoop(db, engine, *deviceName)
+		go startWebServer(db, engine, cfg.WebPort)
+		startPlaybackLoop(db, engine, cfg.AudioDevice)
 	}
 }

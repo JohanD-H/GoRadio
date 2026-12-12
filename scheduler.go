@@ -10,12 +10,20 @@ import (
 	"strconv"
 	"strings"
 	"time"
+    "context"
 )
 
+type ScriptScanAction struct {
+	Directory string `json:"directory"`
+	Category  string `json:"category"`
+	Clean     bool   `json:"clean"`
+}
+
 type ScriptResponse struct {
-	Action         string      `json:"action"`          // "insert_top", "append", "clear_and_insert"
-	SwitchRotation string      `json:"switch_rotation"` // Optional: name of rotation to activate
-	Tracks         []QueueItem `json:"tracks"`
+	Action         string            `json:"action"`          // "insert_top", "append", "clear_and_insert"
+	SwitchRotation string            `json:"switch_rotation"` // Optional: name of rotation to activate
+	Tracks         []QueueItem       `json:"tracks"`
+	Scan           *ScriptScanAction `json:"scan,omitempty"` // Optional: trigger folder scan
 }
 
 func startEventScheduler(db *sql.DB, engine *PlayerEngine) {
@@ -56,35 +64,56 @@ func startEventScheduler(db *sql.DB, engine *PlayerEngine) {
 	}
 }
 
+func logEventRun(db *sql.DB, eventName, status, details string) {
+	_, _ = db.Exec(`INSERT INTO event_logs (event_name, status, details) VALUES (?, ?, ?)`, eventName, status, details)
+}
+
 func runEventScript(db *sql.DB, engine *PlayerEngine, eventName, scriptPath string) {
 	fmt.Printf("[%s] Triggering Event: %s (%s)\n", time.Now().Format("15:04:05"), eventName, scriptPath)
 
 	// Serialize live NowPlayingState to pass to script's stdin
 	stateBytes, _ := json.Marshal(engine.GetState())
 
+    ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+    defer cancel()
+
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" && strings.HasSuffix(strings.ToLower(scriptPath), ".ps1") {
-		cmd = exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath)
+		cmd = exec.CommandContext(ctx, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath)
 	} else {
-		cmd = exec.Command(scriptPath)
+		cmd = exec.CommandContext(ctx, scriptPath)
 	}
 
+	var stderrBuf bytes.Buffer
 	cmd.Stdin = bytes.NewReader(stateBytes)
+	cmd.Stderr = &stderrBuf
+
 	out, err := cmd.Output()
+    logEventRun(db, eventName, "ERROR", strings.TrimSpace(stderrBuf.String()))
 	if err != nil {
-		fmt.Printf("Event '%s' script error: %v\n", eventName, err)
+		fmt.Printf("Event '%s' script error: %v | stderr: %s\n", eventName, err, strings.TrimSpace(stderrBuf.String()))
 		return
 	}
 
 	trimmed := bytes.TrimSpace(out)
 	if len(trimmed) == 0 {
+        logEventRun(db, eventName, "SKIPPED", "Script returned empty output")
 		return // Script chose to do nothing (e.g. remaining_sec >= 900)
 	}
 
 	var resp ScriptResponse
 	if err := json.Unmarshal(trimmed, &resp); err != nil {
+        logEventRun(db, eventName, "ERROR", "Invalid JSON: "+err.Error())
 		fmt.Printf("Event '%s' invalid JSON output: %v\n", eventName, err)
 		return
+	}
+
+	if resp.Scan != nil && resp.Scan.Directory != "" {
+		fmt.Printf("Event '%s' scanning directory: %s (category: %s)\n", eventName, resp.Scan.Directory, resp.Scan.Category)
+		if resp.Scan.Clean {
+			_ = cleanMissingTracks(db)
+		}
+		_ = scanDirectory(db, resp.Scan.Directory, resp.Scan.Category, false)
 	}
 
 	// Optional: Switch active rotation if requested by the script
@@ -108,6 +137,7 @@ func runEventScript(db *sql.DB, engine *PlayerEngine, eventName, scriptPath stri
 	}
 
 	if len(resp.Tracks) > 0 {
+        logEventRun(db, eventName, "OK", fmt.Sprintf("Queued %d tracks (%s)", len(tracks), resp.Action))
 		fmt.Printf("Event '%s' queued %d tracks (%s)\n", eventName, len(resp.Tracks), resp.Action)
 	}
 }

@@ -1,9 +1,9 @@
 package main
 
 import (
+	"os/exec"
 	"sync"
 	"time"
-    "os/exec"
 )
 
 type QueueItem struct {
@@ -16,6 +16,7 @@ type QueueItem struct {
 
 type NowPlayingState struct {
 	IsPlaying    bool      `json:"is_playing"`
+	IsPaused     bool      `json:"is_paused"`
 	TrackID      int       `json:"track_id"`
 	FilePath     string    `json:"file_path"`
 	Artist       string    `json:"artist"`
@@ -25,14 +26,90 @@ type NowPlayingState struct {
 	ElapsedSec   float64   `json:"elapsed_sec"`
 	RemainingSec float64   `json:"remaining_sec"`
 	StartedAt    time.Time `json:"started_at"`
+	SeekOffset   float64   `json:"-"`
 }
 
-// Add os/exec to imports in queue.go, and add activeCmd to PlayerEngine:
 type PlayerEngine struct {
 	mu            sync.Mutex
 	priorityQueue []QueueItem
 	current       NowPlayingState
 	activeCmd     *exec.Cmd
+	paused        bool
+	skipRequested bool
+}
+
+func (p *PlayerEngine) GetState() NowPlayingState {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	state := p.current
+	state.IsPaused = p.paused
+
+	if state.IsPlaying && state.DurationSec > 0 {
+		if p.paused {
+			state.ElapsedSec = state.SeekOffset
+		} else {
+			state.ElapsedSec = state.SeekOffset + time.Since(state.StartedAt).Seconds()
+		}
+		state.RemainingSec = state.DurationSec - state.ElapsedSec
+		if state.RemainingSec < 0 {
+			state.RemainingSec = 0
+		}
+	}
+	return state
+}
+
+func (p *PlayerEngine) Pause() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.current.IsPlaying || p.paused {
+		return
+	}
+	p.current.SeekOffset += time.Since(p.current.StartedAt).Seconds()
+	p.paused = true
+	if p.activeCmd != nil && p.activeCmd.Process != nil {
+		_ = p.activeCmd.Process.Kill()
+	}
+}
+
+func (p *PlayerEngine) Resume() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.paused = false
+}
+
+func (p *PlayerEngine) IsPaused() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.paused
+}
+
+func (p *PlayerEngine) Skip() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.paused = false
+	p.skipRequested = true
+	if p.activeCmd != nil && p.activeCmd.Process != nil {
+		_ = p.activeCmd.Process.Kill()
+	}
+}
+
+func (p *PlayerEngine) InsertTop(items []QueueItem) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.priorityQueue = append(items, p.priorityQueue...)
+}
+
+func (p *PlayerEngine) AppendQueue(items []QueueItem) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.priorityQueue = append(p.priorityQueue, items...)
+}
+
+func (p *PlayerEngine) ClearQueue() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.priorityQueue = nil
 }
 
 func (p *PlayerEngine) GetQueue() []QueueItem {
@@ -43,52 +120,6 @@ func (p *PlayerEngine) GetQueue() []QueueItem {
 	return copied
 }
 
-func (p *PlayerEngine) Skip() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.activeCmd != nil && p.activeCmd.Process != nil {
-		_ = p.activeCmd.Process.Kill()
-	}
-}
-
-// GetState returns a snapshot with live calculated elapsed & remaining seconds
-func (p *PlayerEngine) GetState() NowPlayingState {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	state := p.current
-	if state.IsPlaying && state.DurationSec > 0 {
-		state.ElapsedSec = time.Since(state.StartedAt).Seconds()
-		state.RemainingSec = state.DurationSec - state.ElapsedSec
-		if state.RemainingSec < 0 {
-			state.RemainingSec = 0
-		}
-	}
-	return state
-}
-
-// InsertTop puts tracks at the very front of the queue (plays immediately after current song)
-func (p *PlayerEngine) InsertTop(items []QueueItem) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.priorityQueue = append(items, p.priorityQueue...)
-}
-
-// AppendQueue puts tracks at the end of the priority queue
-func (p *PlayerEngine) AppendQueue(items []QueueItem) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.priorityQueue = append(p.priorityQueue, items...)
-}
-
-// ClearQueue empties any pending injected items
-func (p *PlayerEngine) ClearQueue() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.priorityQueue = nil
-}
-
-// PopNext returns the next queued item, or false if the queue is empty
 func (p *PlayerEngine) PopNext() (QueueItem, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

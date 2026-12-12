@@ -5,9 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>GoRadio Automation</title>
 <style>
-  body { font-family: system-ui, sans-serif; background: #121417; color: #e4e6eb; max-width: 900px; margin: 20px auto; padding: 0 15px; }
+  body { font-family: system-ui, sans-serif; background: #121417; color: #e4e6eb; max-width: 960px; margin: 20px auto; padding: 0 15px; }
+  .nav { display: flex; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid #2d323b; padding-bottom: 10px; }
+  .nav button { background: #1c1f24; border: 1px solid #2d323b; padding: 8px 16px; font-weight: 600; }
+  .nav button.active { background: #1a73e8; border-color: #1a73e8; }
+  .tab { display: none; }
+  .tab.active { display: block; }
   .card { background: #1c1f24; border: 1px solid #2d323b; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
-  h2 { margin: 0 0 12px 0; font-size: 1.1rem; color: #8ab4f8; text-transform: uppercase; letter-spacing: 0.5px; }
+  h2 { margin: 0 0 12px 0; font-size: 1.05rem; color: #8ab4f8; text-transform: uppercase; letter-spacing: 0.5px; }
   .now-title { font-size: 1.5rem; font-weight: bold; margin: 4px 0; }
   .now-artist { font-size: 1.1rem; color: #b0b3b8; }
   .badge { background: #2d323b; padding: 2px 8px; border-radius: 4px; font-size: 0.8rem; color: #8ab4f8; }
@@ -16,70 +21,281 @@
   button { background: #2d323b; color: #fff; border: 1px solid #444b57; padding: 6px 12px; border-radius: 5px; cursor: pointer; }
   button:hover { background: #3b424e; }
   button.primary { background: #1a73e8; border-color: #1a73e8; }
-  input { background: #121417; color: #fff; border: 1px solid #3b424e; padding: 7px 10px; border-radius: 5px; width: 65%; }
+  button.danger { background: #9e2a2b; border-color: #9e2a2b; }
+  input[type="text"], input[type="number"], select {
+    background: #121417;
+    color: #fff;
+    border: 1px solid #3b424e;
+    padding: 7px 10px;
+    border-radius: 5px;
+    margin-right: 6px;
+  }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.92rem; }
   td, th { text-align: left; padding: 8px; border-bottom: 1px solid #2d323b; }
+  .row-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
 </style>
 </head>
 <body>
 
-<div class="card">
-  <h2>On Air <span id="np-cat" class="badge">-</span></h2>
-  <div id="np-title" class="now-title">Stopped</div>
-  <div id="np-artist" class="now-artist">-</div>
-  <progress id="np-bar" value="0" max="100"></progress>
-  <div class="time-row">
-    <span id="np-elapsed">0:00</span>
-    <span id="np-remaining">-0:00</span>
+<div class="nav">
+  <button id="btn-live" class="active" onclick="showTab('live')">Live & Queue</button>
+  <button id="btn-rotations" onclick="showTab('rotations')">Rotations</button>
+  <button id="btn-events" onclick="showTab('events')">Events</button>
+  <button id="btn-stats" onclick="showTab('stats')">History & Top</button>
+  <button id="btn-tracks" onclick="showTab('tracks')">Tracks</button>
+  <button id="btn-settings" onclick="showTab('settings')">Settings</button>
+</div>
+
+<!-- TAB 1: LIVE & QUEUE -->
+<div id="tab-live" class="tab active">
+  <div class="card">
+    <h2>On Air <span id="np-cat" class="badge">-</span> <span id="np-paused" class="badge" style="display:none;color:#fbbc04;">PAUSED</span></h2>
+    <div id="np-title" class="now-title">Stopped</div>
+    <div id="np-artist" class="now-artist">-</div>
+    <progress id="np-bar" value="0" max="100"></progress>
+    <div class="time-row">
+      <span id="np-elapsed">0:00</span>
+      <span id="np-remaining">-0:00</span>
+    </div>
+    <div style="margin-top: 12px; display: flex; gap: 8px;">
+      <button id="btn-pause" onclick="togglePause()">Pause</button>
+      <button class="primary" onclick="post('/api/skip')">Skip Track</button>
+      <button onclick="post('/api/queue/clear')">Clear Priority Queue</button>
+    </div>
   </div>
-  <div style="margin-top: 12px;">
-    <button class="primary" onclick="post('/api/skip')">Skip Track</button>
-    <button onclick="post('/api/queue/clear')">Clear Priority Queue</button>
+
+  <div class="card">
+    <h2>Upcoming Priority Queue</h2>
+    <table>
+      <thead><tr><th>#</th><th>Category</th><th>Artist</th><th>Title</th></tr></thead>
+      <tbody id="queue-body"><tr><td colspan="4">Queue empty (playing from rotation)</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Library Search & Play Next</h2>
+    <input id="search-box" type="text" style="width: 65%;" placeholder="Search artist or title..." onkeyup="searchTracks()">
+    <table>
+      <thead><tr><th>Artist</th><th>Title</th><th>Category</th><th>Plays</th><th>Action</th></tr></thead>
+      <tbody id="search-body"></tbody>
+    </table>
   </div>
 </div>
 
-<div class="card">
-  <h2>Upcoming Priority Queue (Events & Manual Requests)</h2>
-  <table>
-    <thead><tr><th>#</th><th>Category</th><th>Artist</th><th>Title</th></tr></thead>
-    <tbody id="queue-body"><tr><td colspan="4">Queue empty (playing from rotation)</td></tr></tbody>
-  </table>
+<!-- TAB 2: ROTATIONS -->
+<div id="tab-rotations" class="tab">
+  <div class="card">
+    <h2>Rotations</h2>
+    <div class="row-form">
+      <input id="new-rot-name" type="text" placeholder="New rotation name (e.g. Daytime)">
+      <button class="primary" onclick="createRotation()">Create Rotation</button>
+    </div>
+    <table>
+      <thead><tr><th>Name</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody id="rotations-body"></tbody>
+    </table>
+  </div>
+
+  <div class="card" id="steps-card" style="display:none;">
+    <h2>Steps for: <span id="selected-rot-name"></span></h2>
+    <div class="row-form">
+      <label>Order:</label>
+      <input id="step-order" type="number" value="1" style="width:55px;">
+      <select id="step-cat"></select>
+      <select id="step-mode">
+        <option value="least_recently_played">Least Recently Played</option>
+        <option value="least_played">Least Played</option>
+        <option value="random">Random</option>
+      </select>
+    </div>
+    <div class="row-form">
+      <label>Artist Sep:</label>
+      <input id="step-art-val" type="number" value="60" style="width:60px;">
+      <select id="step-art-unit">
+        <option value="1" selected>Minutes</option>
+        <option value="60">Hours</option>
+        <option value="1440">Days</option>
+        <option value="10080">Weeks</option>
+      </select>
+
+      <label>Title Sep:</label>
+      <input id="step-title-val" type="number" value="2" style="width:60px;">
+      <select id="step-title-unit">
+        <option value="1">Minutes</option>
+        <option value="60" selected>Hours</option>
+        <option value="1440">Days</option>
+        <option value="10080">Weeks</option>
+      </select>
+
+      <label>Track Sep:</label>
+      <input id="step-trk-val" type="number" value="1" style="width:60px;">
+      <select id="step-trk-unit">
+        <option value="1">Minutes</option>
+        <option value="60">Hours</option>
+        <option value="1440" selected>Days</option>
+        <option value="10080">Weeks</option>
+      </select>
+
+      <button class="primary" onclick="addStep()">Add Step</button>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Order</th><th>Category</th><th>Rule</th>
+          <th>Artist Sep</th><th>Title Sep</th><th>Track Sep</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="steps-body"></tbody>
+    </table>
+  </div>
 </div>
 
-<div class="card">
-  <h2>Library Search & Play Next</h2>
-  <input id="search-box" type="text" placeholder="Search artist or title..." onkeyup="searchTracks()">
-  <table>
-    <thead><tr><th>Artist</th><th>Title</th><th>Category</th><th>Plays</th><th>Action</th></tr></thead>
-    <tbody id="search-body"></tbody>
-  </table>
+<!-- TAB 3: EVENTS -->
+<div id="tab-events" class="tab">
+  <div class="card">
+    <h2>Scheduled Events</h2>
+    <div class="row-form">
+      <input id="ev-name" type="text" placeholder="Event Name (e.g. Top of Hour)">
+      <input id="ev-time" type="text" placeholder="Time (*:00 or 14:30)" style="width:140px;">
+      <input id="ev-script" type="text" placeholder="Script path (C:/scripts/hourly.ps1)" style="width:260px;">
+      <button class="primary" onclick="createEvent()">Add Event</button>
+    </div>
+    <table>
+      <thead><tr><th>Time</th><th>Name</th><th>Script</th><th>Actions</th></tr></thead>
+      <tbody id="events-body"></tbody>
+    </table>
+    <div class="card">
+      <h2>Recent Event Execution Log <button style="float:right;" onclick="loadEvents()">Refresh</button></h2>
+      <table>
+        <thead><tr><th>Time</th><th>Event</th><th>Status</th><th>Details</th></tr></thead>
+        <tbody id="event-logs-body"></tbody>
+      </table>
+    </div>
+  </div>
 </div>
 
-<div class="card">
-  <h2>Scheduled Events</h2>
-  <table>
-    <thead><tr><th>Time</th><th>Name</th><th>Script</th><th>Action</th></tr></thead>
-    <tbody id="events-body"></tbody>
-  </table>
+<!-- TAB 4: HISTORY & TOP -->
+<div id="tab-stats" class="tab">
+  <div class="card">
+    <h2>Recently Played (Last 50)</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Category</th><th>Artist</th><th>Title</th></tr></thead>
+      <tbody id="history-body"></tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>Most Played Tracks</h2>
+    <table>
+      <thead><tr><th>Plays</th><th>Category</th><th>Artist</th><th>Title</th></tr></thead>
+      <tbody id="top-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- TAB 5: TRACK MANAGER & SETTINGS -->
+<div id="tab-tracks" class="tab">
+  <div class="card">
+    <h2>Scan Music Folder <span id="scan-badge" class="badge" style="display:none;color:#fbbc04;">SCANNING...</span></h2>
+    <div class="row-form">
+      <input id="scan-dir" type="text" style="width:280px;" placeholder="Folder path (e.g. C:/Music/Jingle)">
+      <input id="scan-cat" type="text" style="width:160px;" placeholder="Category (optional)">
+      <label><input id="scan-clean" type="checkbox"> Clean Missing First</label>
+      <button id="btn-scan" class="primary" onclick="startWebScan()">Start Scan</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Categories & Track Manager</h2>
+    <div class="row-form">
+      <input id="new-cat-name" type="text" placeholder="New category (e.g. Jingles)">
+      <button onclick="createCategory()">Add Category</button>
+    </div>
+    <div class="row-form">
+      <input id="mgr-search" type="text" placeholder="Filter artist/title..." onkeyup="loadManagedTracks()">
+      <select id="mgr-cat-filter" onchange="loadManagedTracks()">
+        <option value="0">All Categories</option>
+      </select>
+      <span style="margin-left:auto;">Bulk Move Selected To:</span>
+      <select id="bulk-cat-target"></select>
+      <button class="primary" onclick="bulkMoveTracks()">Move Selected</button>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:30px;"><input type="checkbox" id="select-all-tracks" onclick="toggleSelectAll(this)"></th>
+          <th>Artist</th>
+          <th>Title</th>
+          <th>Category</th>
+          <th>Enabled</th>
+          <th>Plays</th>
+        </tr>
+      </thead>
+      <tbody id="mgr-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- TAB 6: SETTINGS -->
+<div id="tab-settings" class="tab">
+  <div class="card">
+    <h2>Station Settings (config.json — restart to apply audio/port changes)</h2>
+    <div class="row-form">
+      <label>Audio Device:</label>
+      <select id="cfg-device" style="min-width:260px;">
+        <option value="">Default OS Output</option>
+      </select>
+      <label>Web Port:</label>
+      <input id="cfg-port" type="number" style="width:80px;">
+      <label><input id="cfg-autoplay" type="checkbox"> Auto-Play on Launch</label>
+      <button class="primary" onclick="saveSettings()">Save Settings</button>
+      <label><input id="cfg-split-artists" type="checkbox"> Split Multi-Artist Tags for Repeat Rules</label>
+    </div>
+  </div>
 </div>
 
 <script>
-function fmt(sec) {
-  sec = Math.max(0, Math.floor(sec || 0));
-  const m = Math.floor(sec / 60);
-  const s = (sec % 60).toString().padStart(2, '0');
-  return `${m}:${s}`;
+let isPaused = false;
+let selectedRotID = 0;
+
+function showTab(name) {
+  document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.nav button').forEach(el => el.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  document.getElementById('btn-' + name).classList.add('active');
+
+  if (name === 'rotations') { loadCategories(); loadRotations(); }
+  if (name === 'events') { loadEvents(); }
+  if (name === 'stats') { loadStats(); }
+  if (name === 'tracks') { loadTrackManager(); pollScanStatus(); }
+  if (name === 'settings') { loadSettings(); }
 }
 
-async function post(url) {
-  await fetch(url, { method: 'POST' });
+function fmt(sec) {
+  sec = Math.max(0, Math.floor(sec || 0));
+  return `${Math.floor(sec / 60)}:${(sec % 60).toString().padStart(2, '0')}`;
+}
+
+async function post(url, body) {
+  await fetch(url, {
+    method: 'POST',
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : null
+  });
   refreshStatus();
+}
+
+async function togglePause() {
+  await post(isPaused ? '/api/resume' : '/api/pause');
 }
 
 async function refreshStatus() {
   const res = await fetch('/api/status');
   const data = await res.json();
   const np = data.now_playing;
+
+  isPaused = !!np.is_paused;
+  document.getElementById('btn-pause').textContent = isPaused ? 'Resume' : 'Pause';
+  document.getElementById('np-paused').style.display = isPaused ? 'inline-block' : 'none';
 
   document.getElementById('np-title').textContent = np.is_playing ? np.title : 'Waiting...';
   document.getElementById('np-artist').textContent = np.is_playing ? np.artist : '-';
@@ -109,19 +325,307 @@ async function searchTracks() {
   ).join('');
 }
 
+// --- ROTATIONS ---
+async function loadCategories() {
+  const res = await fetch('/api/categories');
+  const cats = await res.json();
+  document.getElementById('step-cat').innerHTML = (cats || []).map(c =>
+    `<option value="${c.id}">${c.name}</option>`
+  ).join('');
+}
+
+async function loadRotations() {
+  const res = await fetch('/api/rotations');
+  const rots = await res.json();
+  document.getElementById('rotations-body').innerHTML = (rots || []).map(r =>
+    `<tr><td>${r.name}</td><td>${r.active ? '<span class="badge">ACTIVE</span>' : '-'}</td>
+     <td>
+       <button onclick="selectRotation(${r.id}, '${r.name.replace(/'/g, "\\'")}')">Edit Steps</button>
+       <button class="primary" onclick="activateRotation(${r.id})">Set Active</button>
+       <button class="danger" onclick="deleteRotation(${r.id})">Delete</button>
+     </td></tr>`
+  ).join('');
+}
+
+async function deleteRotation(id) {
+  await fetch('/api/rotations?id=' + id, { method: 'DELETE' });
+  if (selectedRotID === id) {
+    selectedRotID = 0;
+    document.getElementById('steps-card').style.display = 'none';
+  }
+  loadRotations();
+}
+
+async function createRotation() {
+  const name = document.getElementById('new-rot-name').value.trim();
+  if (!name) return;
+  await post('/api/rotations', { name });
+  document.getElementById('new-rot-name').value = '';
+  loadRotations();
+}
+
+async function activateRotation(id) {
+  await post('/api/rotations/activate?id=' + id);
+  loadRotations();
+}
+
+async function selectRotation(id, name) {
+  selectedRotID = id;
+  document.getElementById('selected-rot-name').textContent = name;
+  document.getElementById('steps-card').style.display = 'block';
+  loadSteps();
+}
+
+function fmtDurationMin(mins) {
+  if (!mins || mins <= 0) return '0m';
+  if (mins % 10080 === 0) return (mins / 10080) + 'w';
+  if (mins % 1440 === 0) return (mins / 1440) + 'd';
+  if (mins % 60 === 0) return (mins / 60) + 'h';
+  return mins + 'm';
+}
+
+async function loadSteps() {
+  const res = await fetch('/api/rotation-steps?rotation_id=' + selectedRotID);
+  const steps = await res.json();
+  document.getElementById('steps-body').innerHTML = (steps || []).map(s =>
+    `<tr>
+      <td>${s.step_order}</td>
+      <td>${s.category}</td>
+      <td>${s.selection_mode}</td>
+      <td>${fmtDurationMin(s.artist_repeat_min)}</td>
+      <td>${fmtDurationMin(s.title_repeat_min)}</td>
+      <td>${fmtDurationMin(s.track_repeat_min)}</td>
+      <td><button class="danger" onclick="deleteStep(${s.id})">Delete</button></td>
+    </tr>`
+  ).join('');
+}
+
+async function addStep() {
+  const artMin = (parseInt(document.getElementById('step-art-val').value) || 0) * parseInt(document.getElementById('step-art-unit').value);
+  const titleMin = (parseInt(document.getElementById('step-title-val').value) || 0) * parseInt(document.getElementById('step-title-unit').value);
+  const trkMin = (parseInt(document.getElementById('step-trk-val').value) || 0) * parseInt(document.getElementById('step-trk-unit').value);
+
+  await post('/api/rotation-steps', {
+    rotation_id: selectedRotID,
+    step_order: parseInt(document.getElementById('step-order').value) || 1,
+    category_id: parseInt(document.getElementById('step-cat').value),
+    selection_mode: document.getElementById('step-mode').value,
+    artist_repeat_min: artMin,
+    title_repeat_min: titleMin,
+    track_repeat_min: trkMin
+  });
+  document.getElementById('step-order').value = (parseInt(document.getElementById('step-order').value) || 1) + 1;
+  loadSteps();
+}
+
+async function deleteStep(id) {
+  await fetch('/api/rotation-steps?id=' + id, { method: 'DELETE' });
+  loadSteps();
+}
+
+// --- EVENTS ---
 async function loadEvents() {
-  const res = await fetch('/api/events');
-  const events = await res.json();
+  const [evRes, logRes] = await Promise.all([fetch('/api/events'), fetch('/api/event-logs')]);
+  const events = await evRes.json();
+  const logs = await logRes.json();
+
   document.getElementById('events-body').innerHTML = (events || []).map(e =>
     `<tr><td>${e.trigger_time}</td><td>${e.name}</td><td>${e.script_path}</td>
-     <td><button onclick="post('/api/events/run?id=${e.id}')">Run Now</button></td></tr>`
+     <td>
+       <button onclick="post('/api/events/run?id=${e.id}'); setTimeout(loadEvents, 800);">Run Now</button>
+       <button class="danger" onclick="deleteEvent(${e.id})">Delete</button>
+     </td></tr>`
   ).join('');
+
+  document.getElementById('event-logs-body').innerHTML = (logs || []).map(l => {
+    const color = l.status === 'ERROR' ? '#f28b82' : (l.status === 'OK' ? '#81c995' : '#b0b3b8');
+    return `<tr>
+      <td>${l.ran_at}</td>
+      <td>${l.event_name}</td>
+      <td><span class="badge" style="color:${color};">${l.status}</span></td>
+      <td>${l.details || '-'}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function createEvent() {
+  const name = document.getElementById('ev-name').value.trim();
+  const trigger_time = document.getElementById('ev-time').value.trim();
+  const script_path = document.getElementById('ev-script').value.trim();
+  if (!name || !trigger_time || !script_path) return;
+  await post('/api/events', { name, trigger_time, script_path });
+  document.getElementById('ev-name').value = '';
+  document.getElementById('ev-time').value = '';
+  document.getElementById('ev-script').value = '';
+  loadEvents();
+}
+
+async function deleteEvent(id) {
+  await fetch('/api/events?id=' + id, { method: 'DELETE' });
+  loadEvents();
+}
+
+// --- STATS ---
+async function loadStats() {
+  const [histRes, topRes] = await Promise.all([fetch('/api/history'), fetch('/api/top-tracks')]);
+  const hist = await histRes.json();
+  const top = await topRes.json();
+
+  document.getElementById('history-body').innerHTML = (hist || []).map(h =>
+    `<tr><td>${h.played_at}</td><td><span class="badge">${h.category || '-'}</span></td><td>${h.artist}</td><td>${h.title}</td></tr>`
+  ).join('');
+
+  document.getElementById('top-body').innerHTML = (top || []).map(t =>
+    `<tr><td>${t.play_count}</td><td><span class="badge">${t.category || '-'}</span></td><td>${t.artist}</td><td>${t.title}</td></tr>`
+  ).join('');
+}
+
+let allCategories = [];
+
+async function loadTrackManager() {
+  const res = await fetch('/api/categories');
+  allCategories = (await res.json()) || [];
+
+  const filter = document.getElementById('mgr-cat-filter');
+  const currentVal = filter.value;
+  filter.innerHTML = '<option value="0">All Categories</option>' +
+    allCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  filter.value = currentVal || '0';
+
+  document.getElementById('bulk-cat-target').innerHTML =
+    allCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+
+  loadManagedTracks();
+}
+
+async function createCategory() {
+  const name = document.getElementById('new-cat-name').value.trim();
+  if (!name) return;
+  await post('/api/categories/create', { name });
+  document.getElementById('new-cat-name').value = '';
+  loadTrackManager();
+}
+
+async function loadManagedTracks() {
+  document.getElementById('select-all-tracks').checked = false;
+  const q = document.getElementById('mgr-search').value;
+  const cat = document.getElementById('mgr-cat-filter').value;
+  const res = await fetch(`/api/manage/tracks?q=${encodeURIComponent(q)}&category_id=${cat}`);
+  const tracks = (await res.json()) || [];
+
+  document.getElementById('mgr-body').innerHTML = tracks.map(t => {
+    const opts = allCategories.map(c =>
+      `<option value="${c.id}" ${c.id === t.category_id ? 'selected' : ''}>${c.name}</option>`
+    ).join('');
+    return `<tr>
+      <td><input type="checkbox" class="track-chk" value="${t.id}"></td>
+      <td>${t.artist}</td>
+      <td>${t.title}</td>
+      <td><select onchange="updateTrack(${t.id}, this.value, ${t.enabled})">${opts}</select></td>
+      <td><input type="checkbox" ${t.enabled ? 'checked' : ''} onchange="updateTrack(${t.id}, ${t.category_id}, this.checked)"></td>
+      <td>${t.play_count}</td>
+    </tr>`;
+  }).join('');
+}
+
+function toggleSelectAll(master) {
+  document.querySelectorAll('.track-chk').forEach(cb => cb.checked = master.checked);
+}
+
+async function bulkMoveTracks() {
+  const ids = Array.from(document.querySelectorAll('.track-chk:checked')).map(cb => parseInt(cb.value));
+  const targetCat = parseInt(document.getElementById('bulk-cat-target').value);
+  if (ids.length === 0 || !targetCat) return;
+
+  await post('/api/manage/tracks/bulk', { ids: ids, category_id: targetCat });
+  loadManagedTracks();
+}
+
+async function updateTrack(id, categoryId, enabled) {
+  await post('/api/manage/tracks/update', {
+    id: id,
+    category_id: parseInt(categoryId),
+    enabled: !!enabled
+  });
+}
+
+async function startWebScan() {
+  const directory = document.getElementById('scan-dir').value.trim();
+  const category = document.getElementById('scan-cat').value.trim();
+  const clean = document.getElementById('scan-clean').checked;
+  if (!directory) return;
+
+  const res = await fetch('/api/scan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ directory, category, clean })
+  });
+  if (res.status === 409) {
+    alert('A scan is already running.');
+    return;
+  }
+  pollScanStatus();
+}
+
+async function pollScanStatus() {
+  const res = await fetch('/api/scan');
+  const data = await res.json();
+  const badge = document.getElementById('scan-badge');
+  const btn = document.getElementById('btn-scan');
+
+  if (data.scanning) {
+    badge.style.display = 'inline-block';
+    btn.disabled = true;
+    setTimeout(pollScanStatus, 1500);
+  } else {
+    badge.style.display = 'none';
+    btn.disabled = false;
+    loadTrackManager();
+  }
+}
+
+async function updateTrack(id, categoryId, enabled) {
+  await post('/api/manage/tracks/update', {
+    id: id,
+    category_id: parseInt(categoryId),
+    enabled: !!enabled
+  });
+}
+
+async function loadSettings() {
+  const [cfgRes, devRes] = await Promise.all([fetch('/api/config'), fetch('/api/devices')]);
+  const cfg = await cfgRes.json();
+  const devs = (await devRes.json()) || [];
+
+  const sel = document.getElementById('cfg-device');
+  sel.innerHTML = '<option value="">Default OS Output</option>' +
+    devs.map(d => `<option value="${d}">${d}</option>`).join('');
+
+  // Preserve saved device even if currently unplugged
+  if (cfg.audio_device && !devs.includes(cfg.audio_device)) {
+    sel.innerHTML += `<option value="${cfg.audio_device}">${cfg.audio_device} (Offline)</option>`;
+  }
+  sel.value = cfg.audio_device || '';
+
+  document.getElementById('cfg-port').value = cfg.web_port || 8080;
+  document.getElementById('cfg-autoplay').checked = !!cfg.auto_play;
+  document.getElementById('cfg-split-artists').checked = cfg.split_multi_artists !== false;
+}
+
+async function saveSettings() {
+  const res = await fetch('/api/config');
+  const cfg = await res.json();
+  cfg.audio_device = document.getElementById('cfg-device').value.trim();
+  cfg.web_port = parseInt(document.getElementById('cfg-port').value) || 8080;
+  cfg.auto_play = document.getElementById('cfg-autoplay').checked;
+  cfg.split_multi_artists = document.getElementById('cfg-split-artists').checked;
+  await post('/api/config', cfg);
+  alert('Settings saved to config.json');
 }
 
 setInterval(refreshStatus, 1000);
 refreshStatus();
 searchTracks();
-loadEvents();
 </script>
 </body>
 </html>

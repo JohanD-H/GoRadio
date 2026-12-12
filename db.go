@@ -57,20 +57,31 @@ func initDB(dbPath string) (*sql.DB, error) {
 		active BOOLEAN DEFAULT 0
 	);
 
-	CREATE TABLE IF NOT EXISTS rotation_steps (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
-		rotation_id INTEGER NOT NULL,
-		step_order INTEGER NOT NULL,
-		category_id INTEGER NOT NULL,
-		selection_mode TEXT DEFAULT 'least_recently_played', -- 'random', 'least_recently_played', 'least_played'
-		artist_repeat_min INTEGER DEFAULT 60,
-		track_repeat_min INTEGER DEFAULT 240,
-		FOREIGN KEY(rotation_id) REFERENCES rotations(id),
-		FOREIGN KEY(category_id) REFERENCES categories(id)
-	);
+    CREATE TABLE IF NOT EXISTS rotation_steps (
+	   id INTEGER PRIMARY KEY AUTOINCREMENT,
+	   rotation_id INTEGER NOT NULL,
+	   step_order INTEGER NOT NULL,
+	   category_id INTEGER NOT NULL,
+	   selection_mode TEXT DEFAULT 'least_recently_played',
+	   artist_repeat_min INTEGER DEFAULT 60,
+	   track_repeat_min INTEGER DEFAULT 240,
+       title_repeat_min INTEGER DEFAULT 120,
+	   FOREIGN KEY(rotation_id) REFERENCES rotations(id) ON DELETE CASCADE,
+	   FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE CASCADE
+    );
 
 	INSERT OR IGNORE INTO categories (id, name) VALUES (1, 'Normal');
+
+	CREATE TABLE IF NOT EXISTS event_logs (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		event_name TEXT NOT NULL,
+		status TEXT NOT NULL,
+		details TEXT DEFAULT '',
+		ran_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	);
 	`
-	_, err = db.Exec(schema)
+    _, err = db.Exec(schema)
+	// Safe migration for existing radio.db files (ignores error if column already exists)
+	_, _ = db.Exec(`ALTER TABLE rotation_steps ADD COLUMN title_repeat_min INTEGER DEFAULT 120`)
 	return db, err
 }
