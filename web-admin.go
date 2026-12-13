@@ -4,24 +4,54 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
 	"strconv"
-    "sync/atomic"
+	"sync/atomic"
 )
 
 func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 	// Categories list
+	// Categories: GET list, PUT rename, DELETE (moves tracks to Category 1)
 	mux.HandleFunc("/api/categories", func(w http.ResponseWriter, r *http.Request) {
-		rows, _ := db.Query(`SELECT id, name FROM categories ORDER BY id ASC`)
-		defer rows.Close()
-		var list []map[string]any
-		for rows.Next() {
-			var id int
-			var name string
-			if rows.Scan(&id, &name) == nil {
-				list = append(list, map[string]any{"id": id, "name": name})
+		switch r.Method {
+		case http.MethodPut:
+			var body struct {
+				ID   int    `json:"id"`
+				Name string `json:"name"`
 			}
+			if json.NewDecoder(r.Body).Decode(&body) == nil && body.ID > 0 && body.Name != "" {
+				_, _ = db.Exec(`UPDATE categories SET name = ? WHERE id = ?`, body.Name, body.ID)
+			}
+			w.WriteHeader(http.StatusOK)
+
+		case http.MethodDelete:
+			id, _ := strconv.Atoi(r.URL.Query().Get("id"))
+			if id <= 1 {
+				http.Error(w, "cannot delete default category", http.StatusBadRequest)
+				return
+			}
+			_, _ = db.Exec(`DELETE FROM play_history WHERE track_id IN (SELECT id FROM tracks WHERE category_id = ?)`, id)
+			_, _ = db.Exec(`DELETE FROM tracks WHERE category_id = ?`, id)
+			_, _ = db.Exec(`DELETE FROM rotation_steps WHERE category_id = ?`, id)
+			_, _ = db.Exec(`DELETE FROM categories WHERE id = ?`, id)
+			w.WriteHeader(http.StatusOK)
+
+		default:
+			rows, _ := db.Query(`SELECT id, name FROM categories ORDER BY id ASC`)
+			defer rows.Close()
+			var list []map[string]any
+			for rows.Next() {
+				var id int
+				var name string
+				if rows.Scan(&id, &name) == nil {
+					list = append(list, map[string]any{"id": id, "name": name})
+				}
+			}
+			writeJSON(w, list)
 		}
-		writeJSON(w, list)
 	})
 
 	// Rotations: GET list, POST create new, DELETE remove rotation + its steps
@@ -39,6 +69,16 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 			if id > 0 {
 				_, _ = db.Exec(`DELETE FROM rotation_steps WHERE rotation_id = ?`, id)
 				_, _ = db.Exec(`DELETE FROM rotations WHERE id = ?`, id)
+			}
+			w.WriteHeader(http.StatusOK)
+
+		case http.MethodPut:
+			var body struct {
+				ID   int    `json:"id"`
+				Name string `json:"name"`
+			}
+			if json.NewDecoder(r.Body).Decode(&body) == nil && body.ID > 0 && body.Name != "" {
+				_, _ = db.Exec(`UPDATE rotations SET name = ? WHERE id = ?`, body.Name, body.ID)
 			}
 			w.WriteHeader(http.StatusOK)
 
@@ -67,6 +107,7 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 	})
 
 	// Rotation Steps: GET by rotation_id, POST add step, DELETE remove step
+	// Rotation Steps: GET by rotation_id, POST add step, PUT update step, DELETE remove step
 	mux.HandleFunc("/api/rotation-steps", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:
@@ -87,6 +128,26 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 			}
 			w.WriteHeader(http.StatusOK)
 
+		case http.MethodPut:
+			var s struct {
+				ID              int    `json:"id"`
+				StepOrder       int    `json:"step_order"`
+				CategoryID      int    `json:"category_id"`
+				SelectionMode   string `json:"selection_mode"`
+				ArtistRepeatMin int    `json:"artist_repeat_min"`
+				TitleRepeatMin  int    `json:"title_repeat_min"`
+				TrackRepeatMin  int    `json:"track_repeat_min"`
+			}
+			if json.NewDecoder(r.Body).Decode(&s) == nil && s.ID > 0 {
+				_, _ = db.Exec(`
+					UPDATE rotation_steps
+					SET step_order = ?, category_id = ?, selection_mode = ?,
+					    artist_repeat_min = ?, title_repeat_min = ?, track_repeat_min = ?
+					WHERE id = ?`,
+					s.StepOrder, s.CategoryID, s.SelectionMode, s.ArtistRepeatMin, s.TitleRepeatMin, s.TrackRepeatMin, s.ID)
+			}
+			w.WriteHeader(http.StatusOK)
+
 		case http.MethodDelete:
 			id, _ := strconv.Atoi(r.URL.Query().Get("id"))
 			_, _ = db.Exec(`DELETE FROM rotation_steps WHERE id = ?`, id)
@@ -95,19 +156,20 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 		default:
 			rotID, _ := strconv.Atoi(r.URL.Query().Get("rotation_id"))
 			rows, _ := db.Query(`
-				SELECT rs.id, rs.step_order, c.name, rs.selection_mode,
+				SELECT rs.id, rs.step_order, rs.category_id, c.name, rs.selection_mode,
 				       rs.artist_repeat_min, COALESCE(rs.title_repeat_min, 120), rs.track_repeat_min
 				FROM rotation_steps rs JOIN categories c ON rs.category_id = c.id
 				WHERE rs.rotation_id = ? ORDER BY rs.step_order ASC`, rotID)
 			defer rows.Close()
 			var list []map[string]any
 			for rows.Next() {
-				var id, order, artRep, titleRep, trkRep int
+				var id, order, catID, artRep, titleRep, trkRep int
 				var cat, mode string
-				if rows.Scan(&id, &order, &cat, &mode, &artRep, &titleRep, &trkRep) == nil {
+				if rows.Scan(&id, &order, &catID, &cat, &mode, &artRep, &titleRep, &trkRep) == nil {
 					list = append(list, map[string]any{
-						"id": id, "step_order": order, "category": cat, "selection_mode": mode,
-						"artist_repeat_min": artRep, "title_repeat_min": titleRep, "track_repeat_min": trkRep,
+						"id": id, "step_order": order, "category_id": catID, "category": cat,
+						"selection_mode": mode, "artist_repeat_min": artRep,
+						"title_repeat_min": titleRep, "track_repeat_min": trkRep,
 					})
 				}
 			}
@@ -115,19 +177,27 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 		}
 	})
 
-
-	// Events: GET list, POST create, DELETE remove
+	// Events: GET list, POST create, PUT update, DELETE remove
 	mux.HandleFunc("/api/events", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:
-			var ev struct {
-				Name        string `json:"name"`
-				TriggerTime string `json:"trigger_time"`
-				ScriptPath  string `json:"script_path"`
-			}
+			var ev ScheduledEvent
 			if json.NewDecoder(r.Body).Decode(&ev) == nil && ev.Name != "" {
-				_, _ = db.Exec(`INSERT INTO events (name, trigger_time, script_path, enabled) VALUES (?, ?, ?, 1)`,
-					ev.Name, ev.TriggerTime, ev.ScriptPath)
+				_, _ = db.Exec(`
+					INSERT INTO events (name, schedule_type, schedule_value, action_type, action_param, enabled)
+					VALUES (?, ?, ?, ?, ?, ?)`,
+					ev.Name, ev.ScheduleType, ev.ScheduleValue, ev.ActionType, ev.ActionParam, ev.Enabled)
+			}
+			w.WriteHeader(http.StatusOK)
+
+		case http.MethodPut:
+			var ev ScheduledEvent
+			if json.NewDecoder(r.Body).Decode(&ev) == nil && ev.ID > 0 && ev.Name != "" {
+				_, _ = db.Exec(`
+					UPDATE events
+					SET name = ?, schedule_type = ?, schedule_value = ?, action_type = ?, action_param = ?, enabled = ?
+					WHERE id = ?`,
+					ev.Name, ev.ScheduleType, ev.ScheduleValue, ev.ActionType, ev.ActionParam, ev.Enabled, ev.ID)
 			}
 			w.WriteHeader(http.StatusOK)
 
@@ -137,29 +207,32 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 			w.WriteHeader(http.StatusOK)
 
 		default:
-			rows, _ := db.Query(`SELECT id, name, trigger_time, script_path, enabled FROM events ORDER BY trigger_time ASC`)
+			rows, _ := db.Query(`
+				SELECT id, name, COALESCE(schedule_type, 'daily'), COALESCE(schedule_value, ''),
+				       COALESCE(action_type, 'script'), COALESCE(action_param, ''), enabled
+				FROM events ORDER BY id ASC`)
 			defer rows.Close()
-			var list []map[string]any
+			var list []ScheduledEvent
 			for rows.Next() {
-				var id int
-				var name, trig, script string
-				var enabled bool
-				if rows.Scan(&id, &name, &trig, &script, &enabled) == nil {
-					list = append(list, map[string]any{
-						"id": id, "name": name, "trigger_time": trig, "script_path": script, "enabled": enabled,
-					})
+				var ev ScheduledEvent
+				if rows.Scan(&ev.ID, &ev.Name, &ev.ScheduleType, &ev.ScheduleValue, &ev.ActionType, &ev.ActionParam, &ev.Enabled) == nil {
+					list = append(list, ev)
 				}
 			}
 			writeJSON(w, list)
 		}
 	})
 
-	// Run event script manually
+	// Run event immediately on demand
 	mux.HandleFunc("/api/events/run", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.Atoi(r.URL.Query().Get("id"))
-		var name, scriptPath string
-		if db.QueryRow(`SELECT name, script_path FROM events WHERE id = ?`, id).Scan(&name, &scriptPath) == nil {
-			go runEventScript(db, engine, name, scriptPath)
+		var ev ScheduledEvent
+		err := db.QueryRow(`
+			SELECT id, name, COALESCE(schedule_type, 'daily'), COALESCE(schedule_value, ''),
+			       COALESCE(action_type, 'script'), COALESCE(action_param, ''), enabled
+			FROM events WHERE id = ?`, id).Scan(&ev.ID, &ev.Name, &ev.ScheduleType, &ev.ScheduleValue, &ev.ActionType, &ev.ActionParam, &ev.Enabled)
+		if err == nil {
+			go executeEvent(db, engine, ev)
 		}
 		w.WriteHeader(http.StatusOK)
 	})
@@ -205,25 +278,35 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 		writeJSON(w, list)
 	})
 
-	// Track Manager: filter by query and/or category_id
+	// Track Manager: paginated filter by query and/or category_id
 	mux.HandleFunc("/api/manage/tracks", func(w http.ResponseWriter, r *http.Request) {
 		q := "%" + r.URL.Query().Get("q") + "%"
 		catID, _ := strconv.Atoi(r.URL.Query().Get("category_id"))
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		if page < 1 {
+			page = 1
+		}
+		limit := 100
+		offset := (page - 1) * limit
 
+		var total int
 		var rows *sql.Rows
 		var err error
+
 		if catID > 0 {
+			_ = db.QueryRow(`SELECT COUNT(*) FROM tracks WHERE (artist LIKE ? OR title LIKE ?) AND category_id = ?`, q, q, catID).Scan(&total)
 			rows, err = db.Query(`
 				SELECT t.id, t.artist, t.title, t.category_id, COALESCE(c.name, ''), t.enabled, t.play_count
 				FROM tracks t LEFT JOIN categories c ON t.category_id = c.id
 				WHERE (t.artist LIKE ? OR t.title LIKE ?) AND t.category_id = ?
-				ORDER BY t.artist ASC, t.title ASC LIMIT 100`, q, q, catID)
+				ORDER BY t.artist ASC, t.title ASC LIMIT ? OFFSET ?`, q, q, catID, limit, offset)
 		} else {
+			_ = db.QueryRow(`SELECT COUNT(*) FROM tracks WHERE artist LIKE ? OR title LIKE ?`, q, q).Scan(&total)
 			rows, err = db.Query(`
 				SELECT t.id, t.artist, t.title, t.category_id, COALESCE(c.name, ''), t.enabled, t.play_count
 				FROM tracks t LEFT JOIN categories c ON t.category_id = c.id
 				WHERE t.artist LIKE ? OR t.title LIKE ?
-				ORDER BY t.artist ASC, t.title ASC LIMIT 100`, q, q)
+				ORDER BY t.artist ASC, t.title ASC LIMIT ? OFFSET ?`, q, q, limit, offset)
 		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -244,7 +327,13 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 				})
 			}
 		}
-		writeJSON(w, list)
+
+		writeJSON(w, map[string]any{
+			"tracks": list,
+			"total":  total,
+			"page":   page,
+			"limit":  limit,
+		})
 	})
 
 	// Update track category or enabled flag
@@ -365,6 +454,83 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 			}
 		}
 		writeJSON(w, list)
+	})
+    
+    	mux.HandleFunc("/api/volume", func(w http.ResponseWriter, r *http.Request) {
+		vol, err := strconv.Atoi(r.URL.Query().Get("val"))
+		if err == nil {
+			engine.SetVolume(vol)
+			cfg := loadConfig("config.json")
+			cfg.Volume = engine.GetVolume()
+			saveConfig("config.json", cfg)
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+    
+	// File & Folder Browser API: GET /api/browse?path=...&dirs_only=true
+	mux.HandleFunc("/api/browse", func(w http.ResponseWriter, r *http.Request) {
+		reqPath := r.URL.Query().Get("path")
+		dirsOnly := r.URL.Query().Get("dirs_only") == "true"
+
+		type Entry struct {
+			Name  string `json:"name"`
+			Path  string `json:"path"`
+			IsDir bool   `json:"is_dir"`
+		}
+
+		// If path is empty on Windows, list drive letters (C:\, D:\, etc.)
+		if reqPath == "" {
+			if runtime.GOOS == "windows" {
+				var drives []Entry
+				for _, d := range "ABCDEFGHIJKLMNOPQRSTUVWXYZ" {
+					drivePath := string(d) + `:\`
+					if _, err := os.Stat(drivePath); err == nil {
+						drives = append(drives, Entry{Name: drivePath, Path: drivePath, IsDir: true})
+					}
+				}
+				writeJSON(w, map[string]any{"current": "", "parent": "", "entries": drives})
+				return
+			}
+			reqPath = "/"
+		}
+
+		cleanPath := filepath.Clean(reqPath)
+		items, err := os.ReadDir(cleanPath)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		var entries []Entry
+		for _, item := range items {
+			if dirsOnly && !item.IsDir() {
+				continue
+			}
+			entries = append(entries, Entry{
+				Name:  item.Name(),
+				Path:  filepath.ToSlash(filepath.Join(cleanPath, item.Name())),
+				IsDir: item.IsDir(),
+			})
+		}
+
+		// Sort folders first, then files alphabetically
+		sort.Slice(entries, func(i, j int) bool {
+			if entries[i].IsDir != entries[j].IsDir {
+				return entries[i].IsDir
+			}
+			return entries[i].Name < entries[j].Name
+		})
+
+		parent := filepath.ToSlash(filepath.Dir(cleanPath))
+		if parent == filepath.ToSlash(cleanPath) {
+			parent = "" // At drive root on Windows -> go back to drive list
+		}
+
+		writeJSON(w, map[string]any{
+			"current": filepath.ToSlash(cleanPath),
+			"parent":  parent,
+			"entries": entries,
+		})
 	})
 }
 

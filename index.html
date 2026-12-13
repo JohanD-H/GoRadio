@@ -20,16 +20,10 @@
   .time-row { display: flex; justify-content: space-between; font-size: 0.9rem; color: #b0b3b8; }
   button { background: #2d323b; color: #fff; border: 1px solid #444b57; padding: 6px 12px; border-radius: 5px; cursor: pointer; }
   button:hover { background: #3b424e; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
   button.primary { background: #1a73e8; border-color: #1a73e8; }
   button.danger { background: #9e2a2b; border-color: #9e2a2b; }
-  input[type="text"], input[type="number"], select {
-    background: #121417;
-    color: #fff;
-    border: 1px solid #3b424e;
-    padding: 7px 10px;
-    border-radius: 5px;
-    margin-right: 6px;
-  }
+  input[type="text"], input[type="number"], select { background: #121417; color: #fff; border: 1px solid #3b424e; padding: 7px 10px; border-radius: 5px; margin-right: 6px; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.92rem; }
   td, th { text-align: left; padding: 8px; border-bottom: 1px solid #2d323b; }
   .row-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
@@ -38,10 +32,10 @@
 <body>
 
 <div class="nav">
-  <button id="btn-live" class="active" onclick="showTab('live')">Live & Queue</button>
+  <button id="btn-live" class="active" onclick="showTab('live')">Live &amp; Queue</button>
   <button id="btn-rotations" onclick="showTab('rotations')">Rotations</button>
   <button id="btn-events" onclick="showTab('events')">Events</button>
-  <button id="btn-stats" onclick="showTab('stats')">History & Top</button>
+  <button id="btn-stats" onclick="showTab('stats')">History &amp; Top</button>
   <button id="btn-tracks" onclick="showTab('tracks')">Tracks</button>
   <button id="btn-settings" onclick="showTab('settings')">Settings</button>
 </div>
@@ -61,6 +55,11 @@
       <button id="btn-pause" onclick="togglePause()">Pause</button>
       <button class="primary" onclick="post('/api/skip')">Skip Track</button>
       <button onclick="post('/api/queue/clear')">Clear Priority Queue</button>
+      <span style="margin-left:auto; display:flex; align-items:center; gap:6px;">
+        <label for="vol-slider">Vol:</label>
+        <input id="vol-slider" type="range" min="0" max="100" value="100" style="width:110px;" onchange="setVolume(this.value)" oninput="document.getElementById('vol-label').textContent = this.value + '%'">
+        <span id="vol-label" style="width:36px;">100%</span>
+      </span>
     </div>
   </div>
 
@@ -73,7 +72,7 @@
   </div>
 
   <div class="card">
-    <h2>Library Search & Play Next</h2>
+    <h2>Library Search &amp; Play Next</h2>
     <input id="search-box" type="text" style="width: 65%;" placeholder="Search artist or title..." onkeyup="searchTracks()">
     <table>
       <thead><tr><th>Artist</th><th>Title</th><th>Category</th><th>Plays</th><th>Action</th></tr></thead>
@@ -117,7 +116,6 @@
         <option value="1440">Days</option>
         <option value="10080">Weeks</option>
       </select>
-
       <label>Title Sep:</label>
       <input id="step-title-val" type="number" value="2" style="width:60px;">
       <select id="step-title-unit">
@@ -126,7 +124,6 @@
         <option value="1440">Days</option>
         <option value="10080">Weeks</option>
       </select>
-
       <label>Track Sep:</label>
       <input id="step-trk-val" type="number" value="1" style="width:60px;">
       <select id="step-trk-unit">
@@ -135,16 +132,11 @@
         <option value="1440" selected>Days</option>
         <option value="10080">Weeks</option>
       </select>
-
-      <button class="primary" onclick="addStep()">Add Step</button>
+      <button id="btn-save-step" class="primary" onclick="saveStep()">Add Step</button>
+      <button id="btn-cancel-step" style="display:none;" onclick="cancelEditStep()">Cancel</button>
     </div>
     <table>
-      <thead>
-        <tr>
-          <th>Order</th><th>Category</th><th>Rule</th>
-          <th>Artist Sep</th><th>Title Sep</th><th>Track Sep</th><th></th>
-        </tr>
-      </thead>
+      <thead><tr><th>Order</th><th>Category</th><th>Rule</th><th>Artist Sep</th><th>Title Sep</th><th>Track Sep</th><th>Actions</th></tr></thead>
       <tbody id="steps-body"></tbody>
     </table>
   </div>
@@ -155,22 +147,65 @@
   <div class="card">
     <h2>Scheduled Events</h2>
     <div class="row-form">
-      <input id="ev-name" type="text" placeholder="Event Name (e.g. Top of Hour)">
-      <input id="ev-time" type="text" placeholder="Time (*:00 or 14:30)" style="width:140px;">
-      <input id="ev-script" type="text" placeholder="Script path (C:/scripts/hourly.ps1)" style="width:260px;">
-      <button class="primary" onclick="createEvent()">Add Event</button>
+      <input id="ev-name" type="text" style="width:200px;" placeholder="Event Name (e.g. Top of Hour)">
+      <select id="ev-sched-type" onchange="updateEventFormUI()">
+        <option value="hourly">Hourly (at :MM)</option>
+        <option value="interval">Every X Minutes</option>
+        <option value="daily" selected>Daily (at HH:MM)</option>
+        <option value="weekly">Weekly (Days + Time)</option>
+        <option value="monthly_first">1st Day of Month</option>
+        <option value="monthly_last">Last Day of Month</option>
+        <option value="yearly">Yearly (Date + Time)</option>
+      </select>
+
+      <!-- Dynamic Schedule Inputs -->
+      <span id="sched-days-wrap" style="display:none;">
+        <label><input type="checkbox" class="ev-day" value="Sun">Sun</label>
+        <label><input type="checkbox" class="ev-day" value="Mon">Mon</label>
+        <label><input type="checkbox" class="ev-day" value="Tue">Tue</label>
+        <label><input type="checkbox" class="ev-day" value="Wed">Wed</label>
+        <label><input type="checkbox" class="ev-day" value="Thu">Thu</label>
+        <label><input type="checkbox" class="ev-day" value="Fri">Fri</label>
+        <label><input type="checkbox" class="ev-day" value="Sat">Sat</label>
+      </span>
+      <input id="ev-sched-date" type="text" style="display:none; width:85px;" placeholder="MM-DD (12-25)">
+      <input id="ev-sched-val" type="text" style="width:110px;" placeholder="HH:MM (14:30)">
     </div>
+
+    <div class="row-form">
+      <select id="ev-action-type" onchange="updateEventFormUI()">
+        <option value="script">Run External Script</option>
+        <option value="play_category">Play Track from Category</option>
+        <option value="switch_rotation">Switch Active Rotation</option>
+        <option value="scan_folder">Scan Music Folder</option>
+        <option value="clean_missing">Clean Missing Tracks</option>
+        <option value="set_volume">Set Volume (0-100%)</option>
+        <option value="skip_track">Skip Current Track</option>
+      </select>
+
+      <!-- Dynamic Action Parameter Inputs -->
+      <input id="ev-param-text" type="text" style="width:260px;" placeholder="Script path...">
+      <button id="btn-ev-browse" type="button" onclick="browseEventParam()">Browse...</button>
+      <select id="ev-param-select" style="display:none; min-width:200px;"></select>
+      <input id="ev-scan-cat" type="text" style="display:none; width:140px;" placeholder="Category (optional)">
+
+      <label><input id="ev-enabled" type="checkbox" checked> Enabled</label>
+      <button id="btn-save-ev" class="primary" onclick="saveEvent()">Add Event</button>
+      <button id="btn-cancel-ev" style="display:none;" onclick="cancelEditEvent()">Cancel</button>
+    </div>
+
     <table>
-      <thead><tr><th>Time</th><th>Name</th><th>Script</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Enabled</th><th>Schedule</th><th>Name</th><th>Action</th><th>Details</th><th>Actions</th></tr></thead>
       <tbody id="events-body"></tbody>
     </table>
-    <div class="card">
-      <h2>Recent Event Execution Log <button style="float:right;" onclick="loadEvents()">Refresh</button></h2>
-      <table>
-        <thead><tr><th>Time</th><th>Event</th><th>Status</th><th>Details</th></tr></thead>
-        <tbody id="event-logs-body"></tbody>
-      </table>
-    </div>
+  </div>
+
+  <div class="card">
+    <h2>Recent Event Execution Log <button style="float:right;" onclick="loadEvents()">Refresh</button></h2>
+    <table>
+      <thead><tr><th>Time</th><th>Event</th><th>Status</th><th>Details</th></tr></thead>
+      <tbody id="event-logs-body"></tbody>
+    </table>
   </div>
 </div>
 
@@ -192,12 +227,13 @@
   </div>
 </div>
 
-<!-- TAB 5: TRACK MANAGER & SETTINGS -->
+<!-- TAB 5: TRACK MANAGER -->
 <div id="tab-tracks" class="tab">
   <div class="card">
     <h2>Scan Music Folder <span id="scan-badge" class="badge" style="display:none;color:#fbbc04;">SCANNING...</span></h2>
     <div class="row-form">
       <input id="scan-dir" type="text" style="width:280px;" placeholder="Folder path (e.g. C:/Music/Jingle)">
+      <button type="button" onclick="openBrowser('scan-dir', true)">Browse...</button>
       <input id="scan-cat" type="text" style="width:160px;" placeholder="Category (optional)">
       <label><input id="scan-clean" type="checkbox"> Clean Missing First</label>
       <button id="btn-scan" class="primary" onclick="startWebScan()">Start Scan</button>
@@ -205,19 +241,27 @@
   </div>
 
   <div class="card">
-    <h2>Categories & Track Manager</h2>
+    <h2>Categories &amp; Track Manager</h2>
     <div class="row-form">
       <input id="new-cat-name" type="text" placeholder="New category (e.g. Jingles)">
       <button onclick="createCategory()">Add Category</button>
     </div>
+    <div id="cat-list-bar" class="row-form" style="gap: 8px;"></div>
     <div class="row-form">
-      <input id="mgr-search" type="text" placeholder="Filter artist/title..." onkeyup="loadManagedTracks()">
-      <select id="mgr-cat-filter" onchange="loadManagedTracks()">
+      <input id="mgr-search" type="text" placeholder="Filter artist/title..." onkeyup="loadManagedTracks(1)">
+      <select id="mgr-cat-filter" onchange="loadManagedTracks(1)">
         <option value="0">All Categories</option>
       </select>
-      <span style="margin-left:auto;">Bulk Move Selected To:</span>
+      <span style="margin-left:auto;">Bulk Move To:</span>
       <select id="bulk-cat-target"></select>
       <button class="primary" onclick="bulkMoveTracks()">Move Selected</button>
+    </div>
+    <div class="row-form" style="justify-content: space-between; margin-top: 8px;">
+      <span id="mgr-status" class="badge">0 - 0 / 0</span>
+      <div>
+        <button id="btn-prev-page" onclick="changePage(-1)">&laquo; Prev</button>
+        <button id="btn-next-page" onclick="changePage(1)">Next &raquo;</button>
+      </div>
     </div>
     <table>
       <thead>
@@ -238,7 +282,7 @@
 <!-- TAB 6: SETTINGS -->
 <div id="tab-settings" class="tab">
   <div class="card">
-    <h2>Station Settings (config.json — restart to apply audio/port changes)</h2>
+    <h2>Station Settings (config.json - restart to apply audio/port changes)</h2>
     <div class="row-form">
       <label>Audio Device:</label>
       <select id="cfg-device" style="min-width:260px;">
@@ -247,8 +291,28 @@
       <label>Web Port:</label>
       <input id="cfg-port" type="number" style="width:80px;">
       <label><input id="cfg-autoplay" type="checkbox"> Auto-Play on Launch</label>
+      <label><input id="cfg-split-artists" type="checkbox"> Split Multi-Artist Tags</label>
       <button class="primary" onclick="saveSettings()">Save Settings</button>
-      <label><input id="cfg-split-artists" type="checkbox"> Split Multi-Artist Tags for Repeat Rules</label>
+    </div>
+  </div>
+</div>
+
+<!-- FILE & FOLDER BROWSER MODAL -->
+<div id="browser-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:999; align-items:center; justify-content:center;">
+  <div class="card" style="width:560px; max-width:92vw; max-height:80vh; display:flex; flex-direction:column;">
+    <h2 id="browser-title">Select File / Folder</h2>
+    <div class="row-form">
+      <button id="btn-browser-up" onclick="browseDir(browserParent)">&uarr; Up</button>
+      <input id="browser-current" type="text" readonly style="flex:1;">
+      <button id="btn-select-folder" class="primary" style="display:none;" onclick="selectCurrentFolder()">Select This Folder</button>
+    </div>
+    <div style="overflow-y:auto; flex:1; border:1px solid #2d323b; border-radius:5px; padding:6px;">
+      <table>
+        <tbody id="browser-list"></tbody>
+      </table>
+    </div>
+    <div style="margin-top:10px; text-align:right;">
+      <button onclick="closeBrowser()">Cancel</button>
     </div>
   </div>
 </div>
@@ -256,6 +320,14 @@
 <script>
 let isPaused = false;
 let selectedRotID = 0;
+let editingStepID = 0;
+let currentSteps = [];
+let editingEventID = 0;
+let currentEvents = [];
+let allCategories = [];
+let mgrPage = 1;
+let mgrTotal = 0;
+const mgrLimit = 100;
 
 function showTab(name) {
   document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
@@ -313,6 +385,12 @@ async function refreshStatus() {
       `<tr><td>${i + 1}</td><td><span class="badge">${item.category || '-'}</span></td><td>${item.artist}</td><td>${item.title}</td></tr>`
     ).join('');
   }
+  
+  const slider = document.getElementById('vol-slider');
+  if (document.activeElement !== slider && typeof np.volume === 'number') {
+    slider.value = np.volume;
+    document.getElementById('vol-label').textContent = np.volume + '%';
+  }
 }
 
 async function searchTracks() {
@@ -325,11 +403,10 @@ async function searchTracks() {
   ).join('');
 }
 
-// --- ROTATIONS ---
 async function loadCategories() {
   const res = await fetch('/api/categories');
-  const cats = await res.json();
-  document.getElementById('step-cat').innerHTML = (cats || []).map(c =>
+  allCategories = (await res.json()) || [];
+  document.getElementById('step-cat').innerHTML = allCategories.map(c =>
     `<option value="${c.id}">${c.name}</option>`
   ).join('');
 }
@@ -337,14 +414,41 @@ async function loadCategories() {
 async function loadRotations() {
   const res = await fetch('/api/rotations');
   const rots = await res.json();
-  document.getElementById('rotations-body').innerHTML = (rots || []).map(r =>
-    `<tr><td>${r.name}</td><td>${r.active ? '<span class="badge">ACTIVE</span>' : '-'}</td>
+  document.getElementById('rotations-body').innerHTML = (rots || []).map(r => {
+    const safe = r.name.replace(/'/g, "\\'");
+    return `<tr><td>${r.name}</td><td>${r.active ? '<span class="badge">ACTIVE</span>' : '-'}</td>
      <td>
-       <button onclick="selectRotation(${r.id}, '${r.name.replace(/'/g, "\\'")}')">Edit Steps</button>
+       <button onclick="selectRotation(${r.id}, '${safe}')">Edit Steps</button>
+       <button onclick="renameRotation(${r.id}, '${safe}')">Rename</button>
        <button class="primary" onclick="activateRotation(${r.id})">Set Active</button>
        <button class="danger" onclick="deleteRotation(${r.id})">Delete</button>
-     </td></tr>`
-  ).join('');
+     </td></tr>`;
+  }).join('');
+}
+
+async function createRotation() {
+  const name = document.getElementById('new-rot-name').value.trim();
+  if (!name) return;
+  await post('/api/rotations', { name });
+  document.getElementById('new-rot-name').value = '';
+  loadRotations();
+}
+
+async function renameRotation(id, currentName) {
+  const newName = prompt('Enter new rotation name:', currentName);
+  if (!newName || !newName.trim() || newName.trim() === currentName) return;
+  await fetch('/api/rotations', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: id, name: newName.trim() })
+  });
+  if (selectedRotID === id) document.getElementById('selected-rot-name').textContent = newName.trim();
+  loadRotations();
+}
+
+async function activateRotation(id) {
+  await post('/api/rotations/activate?id=' + id);
+  loadRotations();
 }
 
 async function deleteRotation(id) {
@@ -356,21 +460,9 @@ async function deleteRotation(id) {
   loadRotations();
 }
 
-async function createRotation() {
-  const name = document.getElementById('new-rot-name').value.trim();
-  if (!name) return;
-  await post('/api/rotations', { name });
-  document.getElementById('new-rot-name').value = '';
-  loadRotations();
-}
-
-async function activateRotation(id) {
-  await post('/api/rotations/activate?id=' + id);
-  loadRotations();
-}
-
-async function selectRotation(id, name) {
+function selectRotation(id, name) {
   selectedRotID = id;
+  cancelEditStep();
   document.getElementById('selected-rot-name').textContent = name;
   document.getElementById('steps-card').style.display = 'block';
   loadSteps();
@@ -384,10 +476,18 @@ function fmtDurationMin(mins) {
   return mins + 'm';
 }
 
+function splitMinutesToUnit(mins) {
+  if (!mins || mins <= 0) return { val: 0, unit: '1' };
+  if (mins % 10080 === 0) return { val: mins / 10080, unit: '10080' };
+  if (mins % 1440 === 0) return { val: mins / 1440, unit: '1440' };
+  if (mins % 60 === 0) return { val: mins / 60, unit: '60' };
+  return { val: mins, unit: '1' };
+}
+
 async function loadSteps() {
   const res = await fetch('/api/rotation-steps?rotation_id=' + selectedRotID);
-  const steps = await res.json();
-  document.getElementById('steps-body').innerHTML = (steps || []).map(s =>
+  currentSteps = (await res.json()) || [];
+  document.getElementById('steps-body').innerHTML = currentSteps.map((s, idx) =>
     `<tr>
       <td>${s.step_order}</td>
       <td>${s.category}</td>
@@ -395,17 +495,51 @@ async function loadSteps() {
       <td>${fmtDurationMin(s.artist_repeat_min)}</td>
       <td>${fmtDurationMin(s.title_repeat_min)}</td>
       <td>${fmtDurationMin(s.track_repeat_min)}</td>
-      <td><button class="danger" onclick="deleteStep(${s.id})">Delete</button></td>
+      <td>
+        <button onclick="editStep(${idx})">Edit</button>
+        <button class="danger" onclick="deleteStep(${s.id})">Delete</button>
+      </td>
     </tr>`
   ).join('');
 }
 
-async function addStep() {
+function editStep(idx) {
+  const s = currentSteps[idx];
+  if (!s) return;
+  editingStepID = s.id;
+  document.getElementById('step-order').value = s.step_order;
+  document.getElementById('step-cat').value = s.category_id;
+  document.getElementById('step-mode').value = s.selection_mode;
+
+  const art = splitMinutesToUnit(s.artist_repeat_min);
+  document.getElementById('step-art-val').value = art.val;
+  document.getElementById('step-art-unit').value = art.unit;
+
+  const tit = splitMinutesToUnit(s.title_repeat_min);
+  document.getElementById('step-title-val').value = tit.val;
+  document.getElementById('step-title-unit').value = tit.unit;
+
+  const trk = splitMinutesToUnit(s.track_repeat_min);
+  document.getElementById('step-trk-val').value = trk.val;
+  document.getElementById('step-trk-unit').value = trk.unit;
+
+  document.getElementById('btn-save-step').textContent = 'Save Changes';
+  document.getElementById('btn-cancel-step').style.display = 'inline-block';
+}
+
+function cancelEditStep() {
+  editingStepID = 0;
+  document.getElementById('btn-save-step').textContent = 'Add Step';
+  document.getElementById('btn-cancel-step').style.display = 'none';
+}
+
+async function saveStep() {
   const artMin = (parseInt(document.getElementById('step-art-val').value) || 0) * parseInt(document.getElementById('step-art-unit').value);
   const titleMin = (parseInt(document.getElementById('step-title-val').value) || 0) * parseInt(document.getElementById('step-title-unit').value);
   const trkMin = (parseInt(document.getElementById('step-trk-val').value) || 0) * parseInt(document.getElementById('step-trk-unit').value);
 
-  await post('/api/rotation-steps', {
+  const payload = {
+    id: editingStepID,
     rotation_id: selectedRotID,
     step_order: parseInt(document.getElementById('step-order').value) || 1,
     category_id: parseInt(document.getElementById('step-cat').value),
@@ -413,8 +547,16 @@ async function addStep() {
     artist_repeat_min: artMin,
     title_repeat_min: titleMin,
     track_repeat_min: trkMin
+  };
+
+  await fetch('/api/rotation-steps', {
+    method: editingStepID > 0 ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
   });
-  document.getElementById('step-order').value = (parseInt(document.getElementById('step-order').value) || 1) + 1;
+
+  if (editingStepID === 0) document.getElementById('step-order').value = payload.step_order + 1;
+  cancelEditStep();
   loadSteps();
 }
 
@@ -423,21 +565,81 @@ async function deleteStep(id) {
   loadSteps();
 }
 
-// --- EVENTS ---
+async function updateEventFormUI() {
+  const st = document.getElementById('ev-sched-type').value;
+  const valInput = document.getElementById('ev-sched-val');
+  const daysWrap = document.getElementById('sched-days-wrap');
+  const dateInput = document.getElementById('ev-sched-date');
+
+  daysWrap.style.display = (st === 'weekly') ? 'inline-block' : 'none';
+  dateInput.style.display = (st === 'yearly') ? 'inline-block' : 'none';
+
+  if (st === 'interval') valInput.placeholder = 'Minutes (e.g. 15)';
+  else if (st === 'hourly') valInput.placeholder = 'Minute (:00)';
+  else valInput.placeholder = 'Time (14:30)';
+
+  const at = document.getElementById('ev-action-type').value;
+  const pText = document.getElementById('ev-param-text');
+  const pBtn = document.getElementById('btn-ev-browse');
+  const pSel = document.getElementById('ev-param-select');
+  const pScanCat = document.getElementById('ev-scan-cat');
+
+  pText.style.display = 'none';
+  pBtn.style.display = 'none';
+  pSel.style.display = 'none';
+  pScanCat.style.display = 'none';
+
+  if (at === 'script') {
+    pText.style.display = 'inline-block';
+    pText.placeholder = 'Script path (C:/scripts/hourly.ps1)';
+    pBtn.style.display = 'inline-block';
+  } else if (at === 'scan_folder') {
+    pText.style.display = 'inline-block';
+    pText.placeholder = 'Folder path to scan';
+    pBtn.style.display = 'inline-block';
+    pScanCat.style.display = 'inline-block';
+  } else if (at === 'set_volume') {
+    pText.style.display = 'inline-block';
+    pText.placeholder = 'Volume 0 - 100 (e.g. 50)';
+  } else if (at === 'play_category') {
+    pSel.style.display = 'inline-block';
+    const res = await fetch('/api/categories');
+    const cats = (await res.json()) || [];
+    pSel.innerHTML = cats.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+  } else if (at === 'switch_rotation') {
+    pSel.style.display = 'inline-block';
+    const res = await fetch('/api/rotations');
+    const rots = (await res.json()) || [];
+    pSel.innerHTML = rots.map(r => `<option value="${r.name}">${r.name}</option>`).join('');
+  }
+}
+
+function browseEventParam() {
+  const at = document.getElementById('ev-action-type').value;
+  openBrowser('ev-param-text', at === 'scan_folder');
+}
+
 async function loadEvents() {
   const [evRes, logRes] = await Promise.all([fetch('/api/events'), fetch('/api/event-logs')]);
-  const events = await evRes.json();
-  const logs = await logRes.json();
+  currentEvents = (await evRes.json()) || [];
+  const logs = (await logRes.json()) || [];
 
-  document.getElementById('events-body').innerHTML = (events || []).map(e =>
-    `<tr><td>${e.trigger_time}</td><td>${e.name}</td><td>${e.script_path}</td>
-     <td>
-       <button onclick="post('/api/events/run?id=${e.id}'); setTimeout(loadEvents, 800);">Run Now</button>
-       <button class="danger" onclick="deleteEvent(${e.id})">Delete</button>
-     </td></tr>`
+  document.getElementById('events-body').innerHTML = currentEvents.map((e, idx) =>
+    `<tr>
+      <td>${e.enabled ? '<span class="badge">ON</span>' : '-'}</td>
+      <td><span class="badge">${e.schedule_type}</span> ${e.schedule_value}</td>
+      <td>${e.name}</td>
+      <td>${e.action_type}</td>
+      <td>${e.action_param || '-'}</td>
+      <td>
+        <button onclick="editEvent(${idx})">Edit</button>
+        <button onclick="post('/api/events/run?id=${e.id}'); setTimeout(loadEvents, 800);">Run Now</button>
+        <button class="danger" onclick="deleteEvent(${e.id})">Delete</button>
+      </td>
+    </tr>`
   ).join('');
 
-  document.getElementById('event-logs-body').innerHTML = (logs || []).map(l => {
+  document.getElementById('event-logs-body').innerHTML = logs.map(l => {
     const color = l.status === 'ERROR' ? '#f28b82' : (l.status === 'OK' ? '#81c995' : '#b0b3b8');
     return `<tr>
       <td>${l.ran_at}</td>
@@ -448,43 +650,141 @@ async function loadEvents() {
   }).join('');
 }
 
-async function createEvent() {
-  const name = document.getElementById('ev-name').value.trim();
-  const trigger_time = document.getElementById('ev-time').value.trim();
-  const script_path = document.getElementById('ev-script').value.trim();
-  if (!name || !trigger_time || !script_path) return;
-  await post('/api/events', { name, trigger_time, script_path });
+async function editEvent(idx) {
+  const e = currentEvents[idx];
+  if (!e) return;
+  editingEventID = e.id;
+
+  document.getElementById('ev-name').value = e.name;
+  document.getElementById('ev-sched-type').value = e.schedule_type || 'daily';
+  document.getElementById('ev-action-type').value = e.action_type || 'script';
+  document.getElementById('ev-enabled').checked = !!e.enabled;
+
+  await updateEventFormUI();
+
+  // Populate schedule fields
+  document.querySelectorAll('.ev-day').forEach(cb => cb.checked = false);
+  if (e.schedule_type === 'weekly' && e.schedule_value.includes('@')) {
+    const [days, tm] = e.schedule_value.split('@');
+    days.split(',').forEach(d => {
+      const box = document.querySelector(`.ev-day[value="${d.trim()}"]`);
+      if (box) box.checked = true;
+    });
+    document.getElementById('ev-sched-val').value = tm;
+  } else if (e.schedule_type === 'yearly' && e.schedule_value.includes('@')) {
+    const [dt, tm] = e.schedule_value.split('@');
+    document.getElementById('ev-sched-date').value = dt;
+    document.getElementById('ev-sched-val').value = tm;
+  } else {
+    document.getElementById('ev-sched-val').value = e.schedule_value;
+  }
+
+  // Populate action parameter fields
+  if (e.action_type === 'play_category' || e.action_type === 'switch_rotation') {
+    document.getElementById('ev-param-select').value = e.action_param;
+  } else if (e.action_type === 'scan_folder' && e.action_param.startsWith('{')) {
+    const parsed = JSON.parse(e.action_param);
+    document.getElementById('ev-param-text').value = parsed.directory || '';
+    document.getElementById('ev-scan-cat').value = parsed.category || '';
+  } else {
+    document.getElementById('ev-param-text').value = e.action_param;
+  }
+
+  document.getElementById('btn-save-ev').textContent = 'Save Changes';
+  document.getElementById('btn-cancel-ev').style.display = 'inline-block';
+}
+
+function cancelEditEvent() {
+  editingEventID = 0;
   document.getElementById('ev-name').value = '';
-  document.getElementById('ev-time').value = '';
-  document.getElementById('ev-script').value = '';
+  document.getElementById('ev-sched-val').value = '';
+  document.getElementById('ev-sched-date').value = '';
+  document.getElementById('ev-param-text').value = '';
+  document.getElementById('ev-scan-cat').value = '';
+  document.getElementById('ev-enabled').checked = true;
+  document.getElementById('btn-save-ev').textContent = 'Add Event';
+  document.getElementById('btn-cancel-ev').style.display = 'none';
+}
+
+async function saveEvent() {
+  const st = document.getElementById('ev-sched-type').value;
+  let schedVal = document.getElementById('ev-sched-val').value.trim();
+
+  if (st === 'weekly') {
+    const days = Array.from(document.querySelectorAll('.ev-day:checked')).map(cb => cb.value).join(',');
+    schedVal = `${days}@${schedVal}`;
+  } else if (st === 'yearly') {
+    const dt = document.getElementById('ev-sched-date').value.trim();
+    schedVal = `${dt}@${schedVal}`;
+  }
+
+  const at = document.getElementById('ev-action-type').value;
+  let actionParam = '';
+  if (at === 'play_category' || at === 'switch_rotation') {
+    actionParam = document.getElementById('ev-param-select').value;
+  } else if (at === 'scan_folder') {
+    actionParam = JSON.stringify({
+      directory: document.getElementById('ev-param-text').value.trim(),
+      category: document.getElementById('ev-scan-cat').value.trim(),
+      clean: true
+    });
+  } else {
+    actionParam = document.getElementById('ev-param-text').value.trim();
+  }
+
+  const payload = {
+    id: editingEventID,
+    name: document.getElementById('ev-name').value.trim(),
+    schedule_type: st,
+    schedule_value: schedVal,
+    action_type: at,
+    action_param: actionParam,
+    enabled: document.getElementById('ev-enabled').checked
+  };
+  if (!payload.name) return;
+
+  await fetch('/api/events', {
+    method: editingEventID > 0 ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  cancelEditEvent();
   loadEvents();
 }
 
 async function deleteEvent(id) {
   await fetch('/api/events?id=' + id, { method: 'DELETE' });
+  if (editingEventID === id) cancelEditEvent();
   loadEvents();
 }
 
-// --- STATS ---
 async function loadStats() {
   const [histRes, topRes] = await Promise.all([fetch('/api/history'), fetch('/api/top-tracks')]);
-  const hist = await histRes.json();
-  const top = await topRes.json();
+  const hist = (await histRes.json()) || [];
+  const top = (await topRes.json()) || [];
 
-  document.getElementById('history-body').innerHTML = (hist || []).map(h =>
+  document.getElementById('history-body').innerHTML = hist.map(h =>
     `<tr><td>${h.played_at}</td><td><span class="badge">${h.category || '-'}</span></td><td>${h.artist}</td><td>${h.title}</td></tr>`
   ).join('');
 
-  document.getElementById('top-body').innerHTML = (top || []).map(t =>
+  document.getElementById('top-body').innerHTML = top.map(t =>
     `<tr><td>${t.play_count}</td><td><span class="badge">${t.category || '-'}</span></td><td>${t.artist}</td><td>${t.title}</td></tr>`
   ).join('');
 }
 
-let allCategories = [];
-
 async function loadTrackManager() {
   const res = await fetch('/api/categories');
   allCategories = (await res.json()) || [];
+
+  document.getElementById('cat-list-bar').innerHTML = allCategories.map(c => {
+    const safe = c.name.replace(/'/g, "\\'");
+    const delBtn = c.id > 1 ? `<button class="danger" style="padding:2px 6px;" onclick="deleteCategory(${c.id}, '${safe}')">x</button>` : '';
+    return `<span class="badge" style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px;">
+      ${c.name}
+      <button style="padding:2px 6px;" onclick="renameCategory(${c.id}, '${safe}')">Rename</button>
+      ${delBtn}
+    </span>`;
+  }).join('');
 
   const filter = document.getElementById('mgr-cat-filter');
   const currentVal = filter.value;
@@ -495,7 +795,7 @@ async function loadTrackManager() {
   document.getElementById('bulk-cat-target').innerHTML =
     allCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
 
-  loadManagedTracks();
+  loadManagedTracks(1);
 }
 
 async function createCategory() {
@@ -506,12 +806,47 @@ async function createCategory() {
   loadTrackManager();
 }
 
-async function loadManagedTracks() {
+async function renameCategory(id, currentName) {
+  const newName = prompt('Enter new category name:', currentName);
+  if (!newName || !newName.trim() || newName.trim() === currentName) return;
+  await fetch('/api/categories', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: id, name: newName.trim() })
+  });
+  loadTrackManager();
+}
+
+async function deleteCategory(id, name) {
+  if (!confirm(`Delete category "${name}" and remove its tracks from the database? (Audio files on disk will NOT be deleted.)`)) return;
+  await fetch('/api/categories?id=' + id, { method: 'DELETE' });
+  loadTrackManager();
+}
+
+function changePage(delta) {
+  const maxPage = Math.max(1, Math.ceil(mgrTotal / mgrLimit));
+  const next = mgrPage + delta;
+  if (next >= 1 && next <= maxPage) loadManagedTracks(next);
+}
+
+async function loadManagedTracks(page) {
+  if (page) mgrPage = page;
   document.getElementById('select-all-tracks').checked = false;
+
   const q = document.getElementById('mgr-search').value;
   const cat = document.getElementById('mgr-cat-filter').value;
-  const res = await fetch(`/api/manage/tracks?q=${encodeURIComponent(q)}&category_id=${cat}`);
-  const tracks = (await res.json()) || [];
+  const res = await fetch(`/api/manage/tracks?q=${encodeURIComponent(q)}&category_id=${cat}&page=${mgrPage}`);
+  const data = await res.json();
+
+  const tracks = data.tracks || [];
+  mgrTotal = data.total || 0;
+  mgrPage = data.page || 1;
+
+  const start = mgrTotal === 0 ? 0 : (mgrPage - 1) * mgrLimit + 1;
+  const end = Math.min(mgrPage * mgrLimit, mgrTotal);
+  document.getElementById('mgr-status').textContent = `${start} - ${end} / ${mgrTotal}`;
+  document.getElementById('btn-prev-page').disabled = (mgrPage <= 1);
+  document.getElementById('btn-next-page').disabled = (end >= mgrTotal);
 
   document.getElementById('mgr-body').innerHTML = tracks.map(t => {
     const opts = allCategories.map(c =>
@@ -536,17 +871,12 @@ async function bulkMoveTracks() {
   const ids = Array.from(document.querySelectorAll('.track-chk:checked')).map(cb => parseInt(cb.value));
   const targetCat = parseInt(document.getElementById('bulk-cat-target').value);
   if (ids.length === 0 || !targetCat) return;
-
   await post('/api/manage/tracks/bulk', { ids: ids, category_id: targetCat });
-  loadManagedTracks();
+  loadManagedTracks(mgrPage);
 }
 
 async function updateTrack(id, categoryId, enabled) {
-  await post('/api/manage/tracks/update', {
-    id: id,
-    category_id: parseInt(categoryId),
-    enabled: !!enabled
-  });
+  await post('/api/manage/tracks/update', { id: id, category_id: parseInt(categoryId), enabled: !!enabled });
 }
 
 async function startWebScan() {
@@ -560,10 +890,7 @@ async function startWebScan() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ directory, category, clean })
   });
-  if (res.status === 409) {
-    alert('A scan is already running.');
-    return;
-  }
+  if (res.status === 409) { alert('A scan is already running.'); return; }
   pollScanStatus();
 }
 
@@ -584,14 +911,6 @@ async function pollScanStatus() {
   }
 }
 
-async function updateTrack(id, categoryId, enabled) {
-  await post('/api/manage/tracks/update', {
-    id: id,
-    category_id: parseInt(categoryId),
-    enabled: !!enabled
-  });
-}
-
 async function loadSettings() {
   const [cfgRes, devRes] = await Promise.all([fetch('/api/config'), fetch('/api/devices')]);
   const cfg = await cfgRes.json();
@@ -600,13 +919,10 @@ async function loadSettings() {
   const sel = document.getElementById('cfg-device');
   sel.innerHTML = '<option value="">Default OS Output</option>' +
     devs.map(d => `<option value="${d}">${d}</option>`).join('');
-
-  // Preserve saved device even if currently unplugged
   if (cfg.audio_device && !devs.includes(cfg.audio_device)) {
     sel.innerHTML += `<option value="${cfg.audio_device}">${cfg.audio_device} (Offline)</option>`;
   }
   sel.value = cfg.audio_device || '';
-
   document.getElementById('cfg-port').value = cfg.web_port || 8080;
   document.getElementById('cfg-autoplay').checked = !!cfg.auto_play;
   document.getElementById('cfg-split-artists').checked = cfg.split_multi_artists !== false;
@@ -623,9 +939,70 @@ async function saveSettings() {
   alert('Settings saved to config.json');
 }
 
+async function setVolume(val) {
+  document.getElementById('vol-label').textContent = val + '%';
+  await post('/api/volume?val=' + encodeURIComponent(val));
+}
+
+let browserTargetInput = '';
+let browserDirsOnly = false;
+let browserParent = '';
+
+function openBrowser(targetInputId, dirsOnly) {
+  browserTargetInput = targetInputId;
+  browserDirsOnly = dirsOnly;
+  document.getElementById('browser-title').textContent = dirsOnly ? 'Select Folder' : 'Select Script File';
+  document.getElementById('btn-select-folder').style.display = dirsOnly ? 'inline-block' : 'none';
+  document.getElementById('browser-modal').style.display = 'flex';
+
+  const existing = document.getElementById(targetInputId).value.trim();
+  browseDir(existing || '');
+}
+
+function closeBrowser() {
+  document.getElementById('browser-modal').style.display = 'none';
+}
+
+function selectCurrentFolder() {
+  const cur = document.getElementById('browser-current').value;
+  if (!cur) return;
+  document.getElementById(browserTargetInput).value = cur;
+  closeBrowser();
+}
+
+async function browseDir(path) {
+  const res = await fetch(`/api/browse?path=${encodeURIComponent(path)}&dirs_only=${browserDirsOnly}`);
+  if (!res.ok) {
+    if (path !== '') return browseDir('');
+    return;
+  }
+  const data = await res.json();
+  browserParent = data.parent || '';
+  document.getElementById('browser-current').value = data.current || 'Drives';
+  document.getElementById('btn-browser-up').disabled = (!data.current && !data.parent);
+
+  document.getElementById('browser-list').innerHTML = (data.entries || []).map(item => {
+    const safeAttr = item.path.replace(/"/g, '&quot;');
+    if (item.is_dir) {
+      return `<tr style="cursor:pointer;" data-path="${safeAttr}" onclick="browseDir(this.dataset.path)">
+        <td><strong>[DIR]</strong> ${item.name}</td>
+      </tr>`;
+    }
+    return `<tr style="cursor:pointer;" data-path="${safeAttr}" onclick="pickFile(this.dataset.path)">
+      <td>${item.name}</td>
+    </tr>`;
+  }).join('');
+}
+
+function pickFile(path) {
+  document.getElementById(browserTargetInput).value = path;
+  closeBrowser();
+}
+
 setInterval(refreshStatus, 1000);
 refreshStatus();
 searchTracks();
+updateEventFormUI();
 </script>
 </body>
 </html>

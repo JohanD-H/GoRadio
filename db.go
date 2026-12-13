@@ -39,14 +39,18 @@ func initDB(dbPath string) (*sql.DB, error) {
 		FOREIGN KEY(track_id) REFERENCES tracks(id)
 	);
 
-    CREATE TABLE IF NOT EXISTS events (
-	   id INTEGER PRIMARY KEY AUTOINCREMENT,
-	   name TEXT NOT NULL,
-	   trigger_time TEXT NOT NULL, -- e.g. "*:00" (every hour at :00) or "14:30" (daily at 2:30 PM)
-	   days_of_week TEXT DEFAULT '0,1,2,3,4,5,6', -- 0=Sun .. 6=Sat
-	   script_path TEXT NOT NULL,
-	   enabled BOOLEAN DEFAULT 1
-    );
+	CREATE TABLE IF NOT EXISTS events (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		schedule_type TEXT DEFAULT 'daily', -- 'interval', 'hourly', 'daily', 'weekly', 'monthly_first', 'monthly_last', 'yearly'
+		schedule_value TEXT DEFAULT '',     -- e.g. '15', ':00', '14:30', 'Sun@08:00', '08:00', '12-25@00:01'
+		action_type TEXT DEFAULT 'script',  -- 'script', 'clean_missing', 'scan_folder', 'switch_rotation', 'play_category', 'set_volume', 'skip_track'
+		action_param TEXT DEFAULT '',       -- script path, category name, rotation name, volume %, or JSON {"dir":"...","cat":"..."}
+		trigger_time TEXT DEFAULT '',       -- kept for backwards compatibility
+		days_of_week TEXT DEFAULT '0,1,2,3,4,5,6',
+		script_path TEXT DEFAULT '',
+		enabled BOOLEAN DEFAULT 1
+	);
 
 	CREATE INDEX IF NOT EXISTS idx_artist ON tracks(artist);
 	CREATE INDEX IF NOT EXISTS idx_last_played ON tracks(last_played);
@@ -83,5 +87,13 @@ func initDB(dbPath string) (*sql.DB, error) {
     _, err = db.Exec(schema)
 	// Safe migration for existing radio.db files (ignores error if column already exists)
 	_, _ = db.Exec(`ALTER TABLE rotation_steps ADD COLUMN title_repeat_min INTEGER DEFAULT 120`)
+    	_, _ = db.Exec(`ALTER TABLE events ADD COLUMN schedule_type TEXT DEFAULT 'daily'`)
+	_, _ = db.Exec(`ALTER TABLE events ADD COLUMN schedule_value TEXT DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE events ADD COLUMN action_type TEXT DEFAULT 'script'`)
+	_, _ = db.Exec(`ALTER TABLE events ADD COLUMN action_param TEXT DEFAULT ''`)
+	_, _ = db.Exec(`UPDATE events SET schedule_type = 'hourly', schedule_value = SUBSTR(trigger_time, 2) WHERE schedule_value = '' AND trigger_time LIKE '*:%'`)
+	_, _ = db.Exec(`UPDATE events SET schedule_type = 'daily', schedule_value = trigger_time WHERE schedule_value = '' AND trigger_time != ''`)
+	_, _ = db.Exec(`UPDATE events SET action_param = script_path WHERE action_param = '' AND script_path != ''`)
+
 	return db, err
 }

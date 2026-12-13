@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -10,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-    "context"
 )
 
 type ScriptScanAction struct {
@@ -20,10 +20,20 @@ type ScriptScanAction struct {
 }
 
 type ScriptResponse struct {
-	Action         string            `json:"action"`          // "insert_top", "append", "clear_and_insert"
-	SwitchRotation string            `json:"switch_rotation"` // Optional: name of rotation to activate
+	Action         string            `json:"action"`
+	SwitchRotation string            `json:"switch_rotation"`
 	Tracks         []QueueItem       `json:"tracks"`
-	Scan           *ScriptScanAction `json:"scan,omitempty"` // Optional: trigger folder scan
+	Scan           *ScriptScanAction `json:"scan,omitempty"`
+}
+
+type ScheduledEvent struct {
+	ID            int    `json:"id"`
+	Name          string `json:"name"`
+	ScheduleType  string `json:"schedule_type"`
+	ScheduleValue string `json:"schedule_value"`
+	ActionType    string `json:"action_type"`
+	ActionParam   string `json:"action_param"`
+	Enabled       bool   `json:"enabled"`
 }
 
 func startEventScheduler(db *sql.DB, engine *PlayerEngine) {
@@ -33,34 +43,155 @@ func startEventScheduler(db *sql.DB, engine *PlayerEngine) {
 	lastTriggeredMinute := ""
 
 	for now := range ticker.C {
-		// Only evaluate once per minute (at second 00)
 		minuteKey := now.Format("2006-01-02 15:04")
 		if now.Second() != 0 || minuteKey == lastTriggeredMinute {
 			continue
 		}
 		lastTriggeredMinute = minuteKey
 
-		currentHHMM := now.Format("15:04")
-		wildcardMM := "*:" + now.Format("04") // Matches "*:00" at the top of every hour
-		dayStr := strconv.Itoa(int(now.Weekday()))
-
 		rows, err := db.Query(`
-			SELECT name, script_path, days_of_week FROM events
-			WHERE enabled = 1 AND (trigger_time = ? OR trigger_time = ?)
-		`, currentHHMM, wildcardMM)
+			SELECT id, name, COALESCE(schedule_type, 'daily'), COALESCE(schedule_value, ''),
+			       COALESCE(action_type, 'script'), COALESCE(action_param, ''), enabled
+			FROM events WHERE enabled = 1
+		`)
 		if err != nil {
 			continue
 		}
 
+		var dueEvents []ScheduledEvent
 		for rows.Next() {
-			var name, scriptPath, days string
-			if err := rows.Scan(&name, &scriptPath, &days); err == nil {
-				if strings.Contains(days, dayStr) {
-					go runEventScript(db, engine, name, scriptPath)
+			var ev ScheduledEvent
+			if rows.Scan(&ev.ID, &ev.Name, &ev.ScheduleType, &ev.ScheduleValue, &ev.ActionType, &ev.ActionParam, &ev.Enabled) == nil {
+				if isEventDue(now, ev.ScheduleType, ev.ScheduleValue) {
+					dueEvents = append(dueEvents, ev)
 				}
 			}
 		}
 		rows.Close()
+
+		for _, ev := range dueEvents {
+			go executeEvent(db, engine, ev)
+		}
+	}
+}
+
+func isEventDue(now time.Time, schedType, schedVal string) bool {
+	hhmm := now.Format("15:04")
+	mm := now.Format("04")
+
+	switch schedType {
+	case "interval":
+		mins, err := strconv.Atoi(strings.TrimSpace(schedVal))
+		if err != nil || mins <= 0 {
+			return false
+		}
+		totalMinsToday := now.Hour()*60 + now.Minute()
+		return totalMinsToday%mins == 0
+
+	case "hourly":
+		// Accepts ":00" or "00"
+		targetMin := strings.TrimPrefix(strings.TrimSpace(schedVal), ":")
+		if len(targetMin) == 1 {
+			targetMin = "0" + targetMin
+		}
+		return mm == targetMin
+
+	case "daily":
+		return hhmm == strings.TrimSpace(schedVal)
+
+	case "weekly":
+		// Format: "Sun,Mon@08:00" or "0,1@08:00"
+		parts := strings.Split(schedVal, "@")
+		if len(parts) != 2 || strings.TrimSpace(parts[1]) != hhmm {
+			return false
+		}
+		dayShort := now.Format("Mon") // "Sun", "Mon", "Tue", ...
+		dayNum := strconv.Itoa(int(now.Weekday()))
+		for _, d := range strings.Split(parts[0], ",") {
+			d = strings.TrimSpace(d)
+			if strings.EqualFold(d, dayShort) || d == dayNum {
+				return true
+			}
+		}
+		return false
+
+	case "monthly_first":
+		return now.Day() == 1 && hhmm == strings.TrimSpace(schedVal)
+
+	case "monthly_last":
+		// Tomorrow is the 1st -> today is the last day of the month (handles 28/29/30/31 automatically!)
+		isLastDay := now.AddDate(0, 0, 1).Day() == 1
+		return isLastDay && hhmm == strings.TrimSpace(schedVal)
+
+	case "yearly":
+		// Format: "12-25@00:01" (MM-DD@HH:MM)
+		parts := strings.Split(schedVal, "@")
+		if len(parts) != 2 {
+			return false
+		}
+		return now.Format("01-02") == strings.TrimSpace(parts[0]) && hhmm == strings.TrimSpace(parts[1])
+	}
+	return false
+}
+
+func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
+	fmt.Printf("[%s] Executing Event: %s (%s)\n", time.Now().Format("15:04:05"), ev.Name, ev.ActionType)
+
+	switch ev.ActionType {
+	case "clean_missing":
+		_ = cleanMissingTracks(db)
+		logEventRun(db, ev.Name, "OK", "Cleaned missing tracks from database")
+
+	case "scan_folder":
+		// ActionParam can be a plain folder path OR JSON {"directory":"...","category":"...","clean":true}
+		var scanCfg ScriptScanAction
+		if strings.HasPrefix(strings.TrimSpace(ev.ActionParam), "{") {
+			_ = json.Unmarshal([]byte(ev.ActionParam), &scanCfg)
+		} else {
+			scanCfg.Directory = strings.TrimSpace(ev.ActionParam)
+		}
+		if scanCfg.Directory != "" {
+			if scanCfg.Clean {
+				_ = cleanMissingTracks(db)
+			}
+			_ = scanDirectory(db, scanCfg.Directory, scanCfg.Category, false)
+			logEventRun(db, ev.Name, "OK", "Scanned folder: "+scanCfg.Directory)
+		}
+
+	case "switch_rotation":
+		rotName := strings.TrimSpace(ev.ActionParam)
+		if rotName != "" {
+			_, _ = db.Exec(`UPDATE rotations SET active = 0`)
+			_, _ = db.Exec(`UPDATE rotations SET active = 1 WHERE name = ?`, rotName)
+			logEventRun(db, ev.Name, "OK", "Activated rotation: "+rotName)
+		}
+
+	case "play_category":
+		catName := strings.TrimSpace(ev.ActionParam)
+		tracks := resolveEventTracks(db, []QueueItem{{Category: catName}})
+		if len(tracks) > 0 {
+			engine.InsertTop(tracks)
+			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Queued %s - %s (%s)", tracks[0].Artist, tracks[0].Title, catName))
+		} else {
+			logEventRun(db, ev.Name, "ERROR", "No playable track found in category: "+catName)
+		}
+
+	case "set_volume":
+		vol, err := strconv.Atoi(strings.TrimSpace(ev.ActionParam))
+		if err == nil {
+			engine.SetVolume(vol)
+			cfg := loadConfig("config.json")
+			cfg.Volume = engine.GetVolume()
+			saveConfig("config.json", cfg)
+			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Set volume to %d%%", engine.GetVolume()))
+		}
+
+	case "skip_track":
+		engine.Skip()
+		logEventRun(db, ev.Name, "OK", "Skipped current track")
+
+	default: // "script"
+		runEventScript(db, engine, ev.Name, ev.ActionParam)
 	}
 }
 

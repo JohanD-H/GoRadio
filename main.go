@@ -93,7 +93,8 @@ func main() {
 	// Start playback if -play was passed OR if auto_play is enabled (and we aren't just running a CLI scan/clean)
 	shouldPlay := *play || (cfg.AutoPlay && *scanPath == "" && !*clean)
 	if shouldPlay {
-		engine := &PlayerEngine{}
+		//engine := &PlayerEngine{}
+        engine := &PlayerEngine{volume: cfg.Volume}
 		go startEventScheduler(db, engine)
 		go startWebServer(db, engine, cfg.WebPort)
 		startPlaybackLoop(db, engine, cfg.AudioDevice)

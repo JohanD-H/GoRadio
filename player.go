@@ -234,9 +234,15 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			engine.mu.Lock()
 			offset := engine.current.SeekOffset
 			engine.current.StartedAt = time.Now()
+			vol := engine.volume
+			if vol <= 0 && !engine.current.IsPlaying {
+				vol = 100
+			}
+			engine.volChanged = false
 			engine.mu.Unlock()
 
-			args := []string{"-nodisp", "-autoexit", "-loglevel", "quiet"}
+			args := []string{"-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", strconv.Itoa(vol)}
+
 			if offset > 0.5 {
 				args = append(args, "-ss", fmt.Sprintf("%.2f", offset))
 			}
@@ -253,15 +259,16 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 
 			_ = cmd.Run()
 
-			engine.mu.Lock()
-			engine.activeCmd = nil
-			wasPaused := engine.paused
-			engine.mu.Unlock()
+      		engine.mu.Lock()
+  		    engine.activeCmd = nil
+  		    wasPaused := engine.paused
+  		    wasVolChange := engine.volChanged
+  		    engine.volChanged = false
+  		    engine.mu.Unlock()
 
-			// If killed because user clicked Pause, stay on this track; otherwise advance
-			if !wasPaused {
-				break
-			}
+  		    if !wasPaused && !wasVolChange {
+  			   break
+  		    }
 		}
 
 		engine.mu.Lock()

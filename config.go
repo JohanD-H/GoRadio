@@ -11,6 +11,7 @@ type AppConfig struct {
 	WebPort           int    `json:"web_port"`
 	AutoPlay          bool   `json:"auto_play"`
 	SplitMultiArtists bool   `json:"split_multi_artists"`
+	Volume            int    `json:"volume"`
 }
 
 func loadConfig(path string) AppConfig {
@@ -20,6 +21,7 @@ func loadConfig(path string) AppConfig {
 		WebPort:           8080,
 		AutoPlay:          true,
 		SplitMultiArtists: true,
+		Volume:            100,
 	}
 
 	data, err := os.ReadFile(path)
