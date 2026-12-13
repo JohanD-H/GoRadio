@@ -1,7 +1,9 @@
 package main
 
 import (
+	"os"
 	"os/exec"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -39,6 +41,17 @@ type PlayerEngine struct {
 	skipRequested bool
 	volume        int
 	volChanged    bool
+}
+
+func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) {
+	for _, item := range items {
+		args := []string{"-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", strconv.Itoa(vol), item.FilePath}
+		cmd := exec.Command("ffplay", args...)
+		if deviceName != "" {
+			cmd.Env = append(os.Environ(), "SDL_AUDIO_DEVICE_NAME="+deviceName)
+		}
+		_ = cmd.Run()
+	}
 }
 
 func (p *PlayerEngine) GetVolume() int {

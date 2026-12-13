@@ -182,11 +182,19 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 		switch r.Method {
 		case http.MethodPost:
 			var ev ScheduledEvent
-			if json.NewDecoder(r.Body).Decode(&ev) == nil && ev.Name != "" {
-				_, _ = db.Exec(`
-					INSERT INTO events (name, schedule_type, schedule_value, action_type, action_param, enabled)
-					VALUES (?, ?, ?, ?, ?, ?)`,
-					ev.Name, ev.ScheduleType, ev.ScheduleValue, ev.ActionType, ev.ActionParam, ev.Enabled)
+			if err := json.NewDecoder(r.Body).Decode(&ev); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if ev.Name != "" {
+				_, err := db.Exec(`
+					INSERT INTO events (name, schedule_type, schedule_value, action_type, action_param, trigger_time, script_path, enabled)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+					ev.Name, ev.ScheduleType, ev.ScheduleValue, ev.ActionType, ev.ActionParam, ev.ScheduleValue, ev.ActionParam, ev.Enabled)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
 			}
 			w.WriteHeader(http.StatusOK)
 

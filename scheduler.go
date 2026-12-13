@@ -6,7 +6,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+    "os"
 	"os/exec"
+    "path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -19,11 +21,18 @@ type ScriptScanAction struct {
 	Clean     bool   `json:"clean"`
 }
 
+type ScriptEventToggle struct {
+	ID      int    `json:"id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Enabled bool   `json:"enabled"`
+}
+
 type ScriptResponse struct {
-	Action         string            `json:"action"`
-	SwitchRotation string            `json:"switch_rotation"`
-	Tracks         []QueueItem       `json:"tracks"`
-	Scan           *ScriptScanAction `json:"scan,omitempty"`
+	Action         string              `json:"action"`
+	SwitchRotation string              `json:"switch_rotation"`
+	Tracks         []QueueItem         `json:"tracks"`
+	Scan           *ScriptScanAction   `json:"scan,omitempty"`
+	ToggleEvents   []ScriptEventToggle `json:"toggle_events,omitempty"`
 }
 
 type ScheduledEvent struct {
@@ -134,6 +143,57 @@ func isEventDue(now time.Time, schedType, schedVal string) bool {
 	return false
 }
 
+func findFileIgnoreCase(dir, targetName string) string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if !e.IsDir() && strings.EqualFold(e.Name(), targetName) {
+			return filepath.Join(dir, e.Name())
+		}
+	}
+	return ""
+}
+
+func buildSayTimeQueue(dir string, targetTime time.Time) ([]QueueItem, error) {
+	hr := targetTime.Hour()   // 00..23
+	min := targetTime.Minute() // 00..59
+
+	if min == 0 {
+		// On the whole hour: look for HRSxx_O.mp3 (or hrs05_0.mp3 fallback)
+		exactName := fmt.Sprintf("HRS%02d_O.mp3", hr)
+		path := findFileIgnoreCase(dir, exactName)
+		if path == "" {
+			path = findFileIgnoreCase(dir, fmt.Sprintf("HRS%02d_0.mp3", hr))
+		}
+		if path == "" {
+			return nil, fmt.Errorf("missing file %s in %s", exactName, dir)
+		}
+		return []QueueItem{{
+			FilePath: path,
+			Artist:   "Time Announcement",
+			Title:    fmt.Sprintf("%02d:00", hr),
+			Category: "SayTime",
+		}}, nil
+	}
+
+	// Off the hour: combine HRSxx.mp3 + MINyy.mp3
+	hrName := fmt.Sprintf("HRS%02d.mp3", hr)
+	minName := fmt.Sprintf("MIN%02d.mp3", min)
+	hrPath := findFileIgnoreCase(dir, hrName)
+	minPath := findFileIgnoreCase(dir, minName)
+
+	if hrPath == "" || minPath == "" {
+		return nil, fmt.Errorf("missing %s or %s in %s", hrName, minName, dir)
+	}
+
+	return []QueueItem{
+		{FilePath: hrPath, Artist: "Time Announcement", Title: fmt.Sprintf("%02d:%02d (Hour)", hr, min), Category: "SayTime"},
+		{FilePath: minPath, Artist: "Time Announcement", Title: fmt.Sprintf("%02d:%02d (Min)", hr, min), Category: "SayTime"},
+	}, nil
+}
+
 func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 	fmt.Printf("[%s] Executing Event: %s (%s)\n", time.Now().Format("15:04:05"), ev.Name, ev.ActionType)
 
@@ -189,6 +249,91 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 	case "skip_track":
 		engine.Skip()
 		logEventRun(db, ev.Name, "OK", "Skipped current track")
+
+	case "say_time":
+		var opts struct {
+			Mode    string `json:"mode"`     // "queue", "pause", "overlay"
+			Dir     string `json:"dir"`      // optional folder override
+			DuckVol int    `json:"duck_vol"` // volume % for music during overlay (default 25)
+		}
+		raw := strings.TrimSpace(ev.ActionParam)
+		if strings.HasPrefix(raw, "{") {
+			_ = json.Unmarshal([]byte(raw), &opts)
+		} else {
+			opts.Dir = raw
+		}
+		if opts.Mode == "" {
+			opts.Mode = "queue"
+		}
+		if opts.Dir == "" {
+			opts.Dir = loadConfig("config.json").SayTimeDir
+		}
+		if opts.DuckVol <= 0 {
+			opts.DuckVol = 25
+		}
+
+		cfg := loadConfig("config.json")
+		state := engine.GetState()
+
+		// For "queue" mode, announce when the current song ends; for "pause"/"overlay", announce right now
+		targetTime := time.Now()
+		if opts.Mode == "queue" && state.IsPlaying {
+			targetTime = targetTime.Add(time.Duration(state.RemainingSec) * time.Second)
+		}
+
+		items, err := buildSayTimeQueue(opts.Dir, targetTime)
+		if err != nil {
+			logEventRun(db, ev.Name, "ERROR", err.Error())
+			return
+		}
+
+		switch opts.Mode {
+		case "pause":
+			wasPlaying := state.IsPlaying && !state.IsPaused
+			if wasPlaying {
+				engine.Pause()
+			}
+			engine.PlayClips(items, cfg.AudioDevice, engine.GetVolume())
+			if wasPlaying {
+				engine.Resume()
+			}
+			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Paused & announced %s", targetTime.Format("15:04")))
+
+		case "overlay":
+			origVol := engine.GetVolume()
+			if state.IsPlaying && !state.IsPaused && origVol > opts.DuckVol {
+				engine.SetVolume(opts.DuckVol)
+			}
+			engine.PlayClips(items, cfg.AudioDevice, origVol)
+			if state.IsPlaying && !state.IsPaused && origVol > opts.DuckVol {
+				engine.SetVolume(origVol)
+			}
+			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Overlaid %s (ducked to %d%%)", targetTime.Format("15:04"), opts.DuckVol))
+
+		default: // "queue"
+			engine.InsertTop(items)
+			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Queued %s after current track", targetTime.Format("15:04")))
+    	}
+
+	case "toggle_event":
+		var opts struct {
+			EventID int  `json:"event_id"`
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimSpace(ev.ActionParam)), &opts); err != nil || opts.EventID <= 0 {
+			logEventRun(db, ev.Name, "ERROR", "Invalid toggle_event parameters")
+			return
+		}
+		_, err := db.Exec(`UPDATE events SET enabled = ? WHERE id = ?`, opts.Enabled, opts.EventID)
+		if err != nil {
+			logEventRun(db, ev.Name, "ERROR", err.Error())
+		} else {
+			stateStr := "Disabled"
+			if opts.Enabled {
+				stateStr = "Enabled"
+			}
+			logEventRun(db, ev.Name, "OK", fmt.Sprintf("%s event #%d", stateStr, opts.EventID))
+		}
 
 	default: // "script"
 		runEventScript(db, engine, ev.Name, ev.ActionParam)
@@ -252,6 +397,14 @@ func runEventScript(db *sql.DB, engine *PlayerEngine, eventName, scriptPath stri
 		_, _ = db.Exec(`UPDATE rotations SET active = 0`)
 		_, _ = db.Exec(`UPDATE rotations SET active = 1 WHERE name = ?`, resp.SwitchRotation)
 		fmt.Printf("Event '%s' switched active rotation to: %s\n", eventName, resp.SwitchRotation)
+	}
+
+	for _, t := range resp.ToggleEvents {
+		if t.ID > 0 {
+			_, _ = db.Exec(`UPDATE events SET enabled = ? WHERE id = ?`, t.Enabled, t.ID)
+		} else if strings.TrimSpace(t.Name) != "" {
+			_, _ = db.Exec(`UPDATE events SET enabled = ? WHERE LOWER(name) = LOWER(?)`, t.Enabled, strings.TrimSpace(t.Name))
+		}
 	}
 
     tracks := resolveEventTracks(db, resp.Tracks)

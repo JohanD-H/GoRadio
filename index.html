@@ -175,8 +175,10 @@
     <div class="row-form">
       <select id="ev-action-type" onchange="updateEventFormUI()">
         <option value="script">Run External Script</option>
+        <option value="say_time">Say Current Time</option>
         <option value="play_category">Play Track from Category</option>
         <option value="switch_rotation">Switch Active Rotation</option>
+        <option value="toggle_event">Enable / Disable Event</option>
         <option value="scan_folder">Scan Music Folder</option>
         <option value="clean_missing">Clean Missing Tracks</option>
         <option value="set_volume">Set Volume (0-100%)</option>
@@ -186,7 +188,16 @@
       <!-- Dynamic Action Parameter Inputs -->
       <input id="ev-param-text" type="text" style="width:260px;" placeholder="Script path...">
       <button id="btn-ev-browse" type="button" onclick="browseEventParam()">Browse...</button>
+      <select id="ev-saytime-mode" style="display:none;">
+        <option value="overlay">Overlay (Lower Music Volume)</option>
+        <option value="pause">Pause Song, Say Time, Resume</option>
+        <option value="queue">Queue After Current Song</option>
+      </select>
       <select id="ev-param-select" style="display:none; min-width:200px;"></select>
+            <select id="ev-toggle-state" style="display:none;">
+        <option value="true">Enable Event</option>
+        <option value="false">Disable Event</option>
+      </select>
       <input id="ev-scan-cat" type="text" style="display:none; width:140px;" placeholder="Category (optional)">
 
       <label><input id="ev-enabled" type="checkbox" checked> Enabled</label>
@@ -234,7 +245,11 @@
     <div class="row-form">
       <input id="scan-dir" type="text" style="width:280px;" placeholder="Folder path (e.g. C:/Music/Jingle)">
       <button type="button" onclick="openBrowser('scan-dir', true)">Browse...</button>
-      <input id="scan-cat" type="text" style="width:160px;" placeholder="Category (optional)">
+      <select id="scan-cat-select" onchange="toggleScanNewCat()">
+        <option value="">Auto-detect from subfolder</option>
+        <option value="__new__">+ New Category...</option>
+      </select>
+      <input id="scan-cat-new" type="text" style="display:none; width:150px;" placeholder="New category name">
       <label><input id="scan-clean" type="checkbox"> Clean Missing First</label>
       <button id="btn-scan" class="primary" onclick="startWebScan()">Start Scan</button>
     </div>
@@ -570,7 +585,7 @@ async function updateEventFormUI() {
   const valInput = document.getElementById('ev-sched-val');
   const daysWrap = document.getElementById('sched-days-wrap');
   const dateInput = document.getElementById('ev-sched-date');
-
+  
   daysWrap.style.display = (st === 'weekly') ? 'inline-block' : 'none';
   dateInput.style.display = (st === 'yearly') ? 'inline-block' : 'none';
 
@@ -583,15 +598,22 @@ async function updateEventFormUI() {
   const pBtn = document.getElementById('btn-ev-browse');
   const pSel = document.getElementById('ev-param-select');
   const pScanCat = document.getElementById('ev-scan-cat');
+  const pSayMode = document.getElementById('ev-saytime-mode');
 
   pText.style.display = 'none';
   pBtn.style.display = 'none';
   pSel.style.display = 'none';
   pScanCat.style.display = 'none';
+  pSayMode.style.display = (at === 'say_time') ? 'inline-block' : 'none';
+  document.getElementById('ev-toggle-state').style.display = (at === 'toggle_event') ? 'inline-block' : 'none';
 
   if (at === 'script') {
     pText.style.display = 'inline-block';
     pText.placeholder = 'Script path (C:/scripts/hourly.ps1)';
+    pBtn.style.display = 'inline-block';
+  } else if (at === 'say_time') {
+    pText.style.display = 'inline-block';
+    pText.placeholder = 'SayTime folder (blank = default)';
     pBtn.style.display = 'inline-block';
   } else if (at === 'scan_folder') {
     pText.style.display = 'inline-block';
@@ -611,12 +633,20 @@ async function updateEventFormUI() {
     const res = await fetch('/api/rotations');
     const rots = (await res.json()) || [];
     pSel.innerHTML = rots.map(r => `<option value="${r.name}">${r.name}</option>`).join('');
+  } else if (at === 'toggle_event') {
+    pSel.style.display = 'inline-block';
+    const res = await fetch('/api/events');
+    const evs = (await res.json()) || [];
+    pSel.innerHTML = evs
+      .filter(ev => ev.id !== editingEventID) // prevent selecting itself
+      .map(ev => `<option value="${ev.id}">${ev.name} (#${ev.id})</option>`)
+      .join('');
   }
 }
 
 function browseEventParam() {
   const at = document.getElementById('ev-action-type').value;
-  openBrowser('ev-param-text', at === 'scan_folder');
+  openBrowser('ev-param-text', at === 'scan_folder' || at === 'say_time');
 }
 
 async function loadEvents() {
@@ -662,7 +692,6 @@ async function editEvent(idx) {
 
   await updateEventFormUI();
 
-  // Populate schedule fields
   document.querySelectorAll('.ev-day').forEach(cb => cb.checked = false);
   if (e.schedule_type === 'weekly' && e.schedule_value.includes('@')) {
     const [days, tm] = e.schedule_value.split('@');
@@ -679,13 +708,20 @@ async function editEvent(idx) {
     document.getElementById('ev-sched-val').value = e.schedule_value;
   }
 
-  // Populate action parameter fields
   if (e.action_type === 'play_category' || e.action_type === 'switch_rotation') {
     document.getElementById('ev-param-select').value = e.action_param;
   } else if (e.action_type === 'scan_folder' && e.action_param.startsWith('{')) {
     const parsed = JSON.parse(e.action_param);
     document.getElementById('ev-param-text').value = parsed.directory || '';
     document.getElementById('ev-scan-cat').value = parsed.category || '';
+  } else if (e.action_type === 'say_time' && e.action_param.startsWith('{')) {
+    const parsed = JSON.parse(e.action_param);
+    document.getElementById('ev-saytime-mode').value = parsed.mode || 'overlay';
+    document.getElementById('ev-param-text').value = parsed.dir || '';
+  } else if (e.action_type === 'toggle_event' && e.action_param.startsWith('{')) {
+    const parsed = JSON.parse(e.action_param);
+    document.getElementById('ev-param-select').value = String(parsed.event_id || '');
+    document.getElementById('ev-toggle-state').value = parsed.enabled ? 'true' : 'false';
   } else {
     document.getElementById('ev-param-text').value = e.action_param;
   }
@@ -727,6 +763,17 @@ async function saveEvent() {
       directory: document.getElementById('ev-param-text').value.trim(),
       category: document.getElementById('ev-scan-cat').value.trim(),
       clean: true
+    });
+  } else if (at === 'say_time') {
+    actionParam = JSON.stringify({
+      mode: document.getElementById('ev-saytime-mode').value,
+      dir: document.getElementById('ev-param-text').value.trim(),
+      duck_vol: 25
+    });
+  } else if (at === 'toggle_event') {
+    actionParam = JSON.stringify({
+      event_id: parseInt(document.getElementById('ev-param-select').value) || 0,
+      enabled: document.getElementById('ev-toggle-state').value === 'true'
     });
   } else {
     actionParam = document.getElementById('ev-param-text').value.trim();
@@ -794,6 +841,15 @@ async function loadTrackManager() {
 
   document.getElementById('bulk-cat-target').innerHTML =
     allCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+
+  const scanSel = document.getElementById('scan-cat-select');
+  const prevScanVal = scanSel.value;
+  scanSel.innerHTML =
+    '<option value="">Auto-detect from subfolder</option>' +
+    allCategories.map(c => `<option value="${c.name}">${c.name}</option>`).join('') +
+    '<option value="__new__">+ New Category...</option>';
+  scanSel.value = prevScanVal || '';
+  toggleScanNewCat();
 
   loadManagedTracks(1);
 }
@@ -879,11 +935,26 @@ async function updateTrack(id, categoryId, enabled) {
   await post('/api/manage/tracks/update', { id: id, category_id: parseInt(categoryId), enabled: !!enabled });
 }
 
+function toggleScanNewCat() {
+  const sel = document.getElementById('scan-cat-select').value;
+  const newInput = document.getElementById('scan-cat-new');
+  newInput.style.display = (sel === '__new__') ? 'inline-block' : 'none';
+  if (sel === '__new__') newInput.focus();
+}
+
 async function startWebScan() {
   const directory = document.getElementById('scan-dir').value.trim();
-  const category = document.getElementById('scan-cat').value.trim();
+  const sel = document.getElementById('scan-cat-select').value;
+  const category = (sel === '__new__')
+    ? document.getElementById('scan-cat-new').value.trim()
+    : sel;
   const clean = document.getElementById('scan-clean').checked;
+
   if (!directory) return;
+  if (sel === '__new__' && !category) {
+    alert('Please enter a name for the new category.');
+    return;
+  }
 
   const res = await fetch('/api/scan', {
     method: 'POST',
@@ -891,6 +962,7 @@ async function startWebScan() {
     body: JSON.stringify({ directory, category, clean })
   });
   if (res.status === 409) { alert('A scan is already running.'); return; }
+  document.getElementById('scan-cat-new').value = '';
   pollScanStatus();
 }
 

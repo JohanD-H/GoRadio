@@ -12,6 +12,7 @@ type AppConfig struct {
 	AutoPlay          bool   `json:"auto_play"`
 	SplitMultiArtists bool   `json:"split_multi_artists"`
 	Volume            int    `json:"volume"`
+	SayTimeDir        string `json:"say_time_dir"`
 }
 
 func loadConfig(path string) AppConfig {
@@ -22,6 +23,7 @@ func loadConfig(path string) AppConfig {
 		AutoPlay:          true,
 		SplitMultiArtists: true,
 		Volume:            100,
+		SayTimeDir:        "./SayTime",
 	}
 
 	data, err := os.ReadFile(path)

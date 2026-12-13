@@ -6,10 +6,15 @@ import (
 )
 
 func initDB(dbPath string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", dbPath)
+	// Add busy_timeout (5000ms) and foreign_keys directly to the modernc SQLite DSN
+	dsn := dbPath + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
+
+	// Single open connection serializes writes cleanly across scanner, player, scheduler, and Web UI
+	db.SetMaxOpenConns(1)
 
 	schema := `
 	CREATE TABLE IF NOT EXISTS categories (
