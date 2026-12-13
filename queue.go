@@ -27,6 +27,7 @@ type NowPlayingState struct {
 	RemainingSec float64   `json:"remaining_sec"`
 	StartedAt    time.Time `json:"started_at"`
 	SeekOffset   float64   `json:"-"`
+    Volume       int       `json:"volume"`
 }
 
 type PlayerEngine struct {
@@ -36,6 +37,39 @@ type PlayerEngine struct {
 	activeCmd     *exec.Cmd
 	paused        bool
 	skipRequested bool
+	volume        int
+	volChanged    bool
+}
+
+func (p *PlayerEngine) GetVolume() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.volume <= 0 && !p.current.IsPlaying {
+		return 100
+	}
+	return p.volume
+}
+
+func (p *PlayerEngine) SetVolume(vol int) {
+	if vol < 0 {
+		vol = 0
+	}
+	if vol > 100 {
+		vol = 100
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.volume = vol
+	p.current.Volume = vol
+
+	// If currently playing, snapshot position and restart ffplay cleanly at new volume
+	if p.current.IsPlaying && !p.paused {
+		p.current.SeekOffset += time.Since(p.current.StartedAt).Seconds()
+		p.volChanged = true
+		if p.activeCmd != nil && p.activeCmd.Process != nil {
+			_ = p.activeCmd.Process.Kill()
+		}
+	}
 }
 
 func (p *PlayerEngine) GetState() NowPlayingState {
@@ -44,6 +78,7 @@ func (p *PlayerEngine) GetState() NowPlayingState {
 
 	state := p.current
 	state.IsPaused = p.paused
+    state.Volume = p.volume
 
 	if state.IsPlaying && state.DurationSec > 0 {
 		if p.paused {
