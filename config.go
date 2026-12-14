@@ -13,6 +13,10 @@ type AppConfig struct {
 	SplitMultiArtists bool   `json:"split_multi_artists"`
 	Volume            int    `json:"volume"`
 	SayTimeDir        string `json:"say_time_dir"`
+	TTSVoice          string `json:"tts_voice"`
+	TTSBin            string `json:"tts_bin"`
+	TTSArgs           string `json:"tts_args"`
+	TTSCommand        string `json:"tts_command,omitempty"`
 }
 
 func loadConfig(path string) AppConfig {

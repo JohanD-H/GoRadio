@@ -16,7 +16,6 @@
   .now-title { font-size: 1.5rem; font-weight: bold; margin: 4px 0; }
   .now-artist { font-size: 1.1rem; color: #b0b3b8; }
   .badge { background: #2d323b; padding: 2px 8px; border-radius: 4px; font-size: 0.8rem; color: #8ab4f8; }
-  progress { width: 100%; height: 12px; margin: 12px 0 6px 0; accent-color: #8ab4f8; }
   .time-row { display: flex; justify-content: space-between; font-size: 0.9rem; color: #b0b3b8; }
   button { background: #2d323b; color: #fff; border: 1px solid #444b57; padding: 6px 12px; border-radius: 5px; cursor: pointer; }
   button:hover { background: #3b424e; }
@@ -24,6 +23,7 @@
   button.primary { background: #1a73e8; border-color: #1a73e8; }
   button.danger { background: #9e2a2b; border-color: #9e2a2b; }
   input[type="text"], input[type="number"], select { background: #121417; color: #fff; border: 1px solid #3b424e; padding: 7px 10px; border-radius: 5px; margin-right: 6px; }
+  textarea { background: #121417; color: #fff; border: 1px solid #3b424e; padding: 7px 10px; border-radius: 5px; width: 100%; box-sizing: border-box; font-family: inherit; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.92rem; }
   td, th { text-align: left; padding: 8px; border-bottom: 1px solid #2d323b; }
   .row-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
@@ -46,12 +46,14 @@
     <h2>On Air <span id="np-cat" class="badge">-</span> <span id="np-paused" class="badge" style="display:none;color:#fbbc04;">PAUSED</span></h2>
     <div id="np-title" class="now-title">Stopped</div>
     <div id="np-artist" class="now-artist">-</div>
-    <progress id="np-bar" value="0" max="100"></progress>
+    <div id="np-bar-wrap" style="width:100%; height:14px; background:linear-gradient(90deg, #2d323b 0%, #2d323b 90%, #4a2024 90%, #4a2024 100%); border-radius:6px; overflow:hidden; margin:12px 0 6px 0; border:1px solid #3b424e;">
+      <div id="np-bar-fill" style="width:0%; height:100%; background:#8ab4f8; transition: width 0.4s linear, background-color 0.3s ease;"></div>
+    </div>
     <div class="time-row">
       <span id="np-elapsed">0:00</span>
       <span id="np-remaining">-0:00</span>
     </div>
-    <div style="margin-top: 12px; display: flex; gap: 8px;">
+    <div style="margin-top: 12px; display: flex; gap: 8px; align-items: center;">
       <button id="btn-pause" onclick="togglePause()">Pause</button>
       <button class="primary" onclick="post('/api/skip')">Skip Track</button>
       <button onclick="post('/api/queue/clear')">Clear Priority Queue</button>
@@ -73,7 +75,12 @@
 
   <div class="card">
     <h2>Library Search &amp; Play Next</h2>
-    <input id="search-box" type="text" style="width: 65%;" placeholder="Search artist or title..." onkeyup="searchTracks()">
+    <div class="row-form">
+      <input id="search-box" type="text" style="flex:1; min-width:220px;" placeholder="Search artist or title..." onkeyup="searchTracks()">
+      <select id="search-cat-filter" onchange="searchTracks()">
+        <option value="0">All Categories</option>
+      </select>
+    </div>
     <table>
       <thead><tr><th>Artist</th><th>Title</th><th>Category</th><th>Plays</th><th>Action</th></tr></thead>
       <tbody id="search-body"></tbody>
@@ -157,8 +164,6 @@
         <option value="monthly_last">Last Day of Month</option>
         <option value="yearly">Yearly (Date + Time)</option>
       </select>
-
-      <!-- Dynamic Schedule Inputs -->
       <span id="sched-days-wrap" style="display:none;">
         <label><input type="checkbox" class="ev-day" value="Sun">Sun</label>
         <label><input type="checkbox" class="ev-day" value="Mon">Mon</label>
@@ -184,8 +189,6 @@
         <option value="set_volume">Set Volume (0-100%)</option>
         <option value="skip_track">Skip Current Track</option>
       </select>
-
-      <!-- Dynamic Action Parameter Inputs -->
       <input id="ev-param-text" type="text" style="width:260px;" placeholder="Script path...">
       <button id="btn-ev-browse" type="button" onclick="browseEventParam()">Browse...</button>
       <select id="ev-saytime-mode" style="display:none;">
@@ -194,7 +197,7 @@
         <option value="queue">Queue After Current Song</option>
       </select>
       <select id="ev-param-select" style="display:none; min-width:200px;"></select>
-            <select id="ev-toggle-state" style="display:none;">
+      <select id="ev-toggle-state" style="display:none;">
         <option value="true">Enable Event</option>
         <option value="false">Disable Event</option>
       </select>
@@ -282,11 +285,7 @@
       <thead>
         <tr>
           <th style="width:30px;"><input type="checkbox" id="select-all-tracks" onclick="toggleSelectAll(this)"></th>
-          <th>Artist</th>
-          <th>Title</th>
-          <th>Category</th>
-          <th>Enabled</th>
-          <th>Plays</th>
+          <th>Artist</th><th>Title</th><th>Category</th><th>Enabled</th><th>Plays</th>
         </tr>
       </thead>
       <tbody id="mgr-body"></tbody>
@@ -296,19 +295,76 @@
 
 <!-- TAB 6: SETTINGS -->
 <div id="tab-settings" class="tab">
-  <div class="card">
+  <div class="card" onchange="markSettingsDirty()">
     <h2>Station Settings (config.json - restart to apply audio/port changes)</h2>
     <div class="row-form">
       <label>Audio Device:</label>
-      <select id="cfg-device" style="min-width:260px;">
-        <option value="">Default OS Output</option>
-      </select>
+      <select id="cfg-device" style="min-width:260px;"><option value="">Default OS Output</option></select>
       <label>Web Port:</label>
       <input id="cfg-port" type="number" style="width:80px;">
       <label><input id="cfg-autoplay" type="checkbox"> Auto-Play on Launch</label>
       <label><input id="cfg-split-artists" type="checkbox"> Split Multi-Artist Tags</label>
-      <button class="primary" onclick="saveSettings()">Save Settings</button>
     </div>
+    <div class="row-form">
+      <label>SayTime Folder:</label>
+      <input id="cfg-saytime" type="text" style="width:180px;" placeholder="./SayTime">
+      <button type="button" onclick="openBrowser('cfg-saytime', true)">Browse...</button>
+    </div>
+    <div class="row-form">
+      <label>TTS Program (blank = OS built-in):</label>
+      <input id="cfg-tts-bin" type="text" style="width:240px;" placeholder="e.g. bin\balcon.exe" onchange="refreshTTSVoices()">
+      <button type="button" onclick="openBrowser('cfg-tts-bin', false)">Browse...</button>
+      <button type="button" onclick="applyBalconPreset()" title="Fill standard Balabolka CLI arguments">Use Balabolka Preset</button>
+    </div>
+    <div class="row-form">
+      <label>TTS Voice:</label>
+      <select id="cfg-tts-voice" style="min-width:220px;"><option value="">OS Default Voice</option></select>
+      <button type="button" onclick="refreshTTSVoices()">Refresh Voices</button>
+      <button type="button" onclick="testTTS()">Test Voice</button>
+    </div>
+    <div class="row-form">
+      <label title="Available placeholders: %voice%, %text%, %out%">TTS Arguments:</label>
+      <input id="cfg-tts-args" type="text" style="flex:1; min-width:320px;"
+             title='Placeholders: %voice% = selected voice, %text% = announcement text, %out% = output .wav file'
+             placeholder='-n "%voice%" -t "%text%" -w "%out%"'>
+      <span class="badge" title='Copyable placeholders: %voice%  %text%  %out%'>Tokens: %voice% %text% %out%</span>
+    </div>
+    <button class="primary" onclick="saveSettings()">Save Station Settings</button>
+    <span id="cfg-dirty-badge" class="badge" style="display:none; color:#fbbc04; margin-left:8px;">Unsaved changes</span>
+  </div>
+
+  <div class="card" onchange="markAnnouncementsDirty()">
+    <h2>DJ Voice Announcements (announcements.json)</h2>
+    <div class="row-form">
+      <label><input id="ann-enabled" type="checkbox"> Enable Announcements</label>
+      <label>Order:</label>
+      <select id="ann-sel-mode"><option value="random">Random</option><option value="sequential">Sequential</option></select>
+      <label>Style:</label>
+      <select id="ann-play-mode"><option value="overlay">Overlay Song Intro</option><option value="separate">Separate (Before / After Song)</option></select>
+      <label>Duck Vol %:</label>
+      <input id="ann-duck" type="number" value="25" style="width:60px;">
+    </div>
+    <div class="row-form">
+      <label>Pre Every N Songs (0=off):</label>
+      <input id="ann-pre-n" type="number" value="3" style="width:60px;">
+      <label>Post Every N Songs (0=off):</label>
+      <input id="ann-post-n" type="number" value="5" style="width:60px;">
+      <label><input id="ann-post-all" type="checkbox" checked> List All N Songs in %recent_tracks%</label>
+    </div>
+    <div class="row-form">
+      <label>Categories (comma-separated, blank = all):</label>
+      <input id="ann-cats" type="text" style="width:280px;" placeholder="Normal, Christmas">
+    </div>
+    <div style="margin-bottom:10px;">
+      <label>Pre-Announcement Templates (one per line - tokens: %artist%, %title%, %category%):</label>
+      <textarea id="ann-pre-list" rows="3"></textarea>
+    </div>
+    <div style="margin-bottom:10px;">
+      <label>Post-Announcement Templates (one per line - tokens: %recent_tracks%, %artist%, %title%):</label>
+      <textarea id="ann-post-list" rows="3"></textarea>
+    </div>
+    <button class="primary" onclick="saveAnnouncements()">Save Announcements</button>
+    <span id="ann-dirty-badge" class="badge" style="display:none; color:#fbbc04; margin-left:8px;">Unsaved changes</span>
   </div>
 </div>
 
@@ -322,9 +378,7 @@
       <button id="btn-select-folder" class="primary" style="display:none;" onclick="selectCurrentFolder()">Select This Folder</button>
     </div>
     <div style="overflow-y:auto; flex:1; border:1px solid #2d323b; border-radius:5px; padding:6px;">
-      <table>
-        <tbody id="browser-list"></tbody>
-      </table>
+      <table><tbody id="browser-list"></tbody></table>
     </div>
     <div style="margin-top:10px; text-align:right;">
       <button onclick="closeBrowser()">Cancel</button>
@@ -343,6 +397,9 @@ let allCategories = [];
 let mgrPage = 1;
 let mgrTotal = 0;
 const mgrLimit = 100;
+let browserTargetInput = '';
+let browserDirsOnly = false;
+let browserParent = '';
 
 function showTab(name) {
   document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
@@ -350,11 +407,12 @@ function showTab(name) {
   document.getElementById('tab-' + name).classList.add('active');
   document.getElementById('btn-' + name).classList.add('active');
 
+  if (name === 'live') { loadLiveCategories(); }
   if (name === 'rotations') { loadCategories(); loadRotations(); }
   if (name === 'events') { loadEvents(); }
   if (name === 'stats') { loadStats(); }
   if (name === 'tracks') { loadTrackManager(); pollScanStatus(); }
-  if (name === 'settings') { loadSettings(); }
+  if (name === 'settings') { loadSettings(); loadAnnouncements(); }
 }
 
 function fmt(sec) {
@@ -375,6 +433,11 @@ async function togglePause() {
   await post(isPaused ? '/api/resume' : '/api/pause');
 }
 
+async function setVolume(val) {
+  document.getElementById('vol-label').textContent = val + '%';
+  await post('/api/volume?val=' + encodeURIComponent(val));
+}
+
 async function refreshStatus() {
   const res = await fetch('/api/status');
   const data = await res.json();
@@ -387,10 +450,26 @@ async function refreshStatus() {
   document.getElementById('np-title').textContent = np.is_playing ? np.title : 'Waiting...';
   document.getElementById('np-artist').textContent = np.is_playing ? np.artist : '-';
   document.getElementById('np-cat').textContent = np.category || '-';
-  document.getElementById('np-bar').max = np.duration_sec || 100;
-  document.getElementById('np-bar').value = np.elapsed_sec || 0;
-  document.getElementById('np-elapsed').textContent = fmt(np.elapsed_sec);
-  document.getElementById('np-remaining').textContent = '-' + fmt(np.remaining_sec);
+
+  const dur = np.duration_sec || 0;
+  const el = np.elapsed_sec || 0;
+  const pct = dur > 0 ? Math.min(100, Math.max(0, (el / dur) * 100)) : 0;
+  const fill = document.getElementById('np-bar-fill');
+  fill.style.width = pct.toFixed(1) + '%';
+  fill.style.backgroundColor = (pct >= 90) ? '#ea4335' : '#8ab4f8';
+
+  document.getElementById('np-elapsed').textContent = fmt(el);
+  const remEl = document.getElementById('np-remaining');
+  remEl.textContent = '-' + fmt(np.remaining_sec);
+  const isEnding = (pct >= 90) || (np.is_playing && np.remaining_sec > 0 && np.remaining_sec <= 15);
+  remEl.style.color = isEnding ? '#ea4335' : '#b0b3b8';
+  remEl.style.fontWeight = isEnding ? 'bold' : 'normal';
+
+  const slider = document.getElementById('vol-slider');
+  if (document.activeElement !== slider && typeof np.volume === 'number') {
+    slider.value = np.volume;
+    document.getElementById('vol-label').textContent = np.volume + '%';
+  }
 
   const qBody = document.getElementById('queue-body');
   if (!data.queue || data.queue.length === 0) {
@@ -400,17 +479,22 @@ async function refreshStatus() {
       `<tr><td>${i + 1}</td><td><span class="badge">${item.category || '-'}</span></td><td>${item.artist}</td><td>${item.title}</td></tr>`
     ).join('');
   }
-  
-  const slider = document.getElementById('vol-slider');
-  if (document.activeElement !== slider && typeof np.volume === 'number') {
-    slider.value = np.volume;
-    document.getElementById('vol-label').textContent = np.volume + '%';
-  }
+}
+
+async function loadLiveCategories() {
+  const res = await fetch('/api/categories');
+  const cats = (await res.json()) || [];
+  const sel = document.getElementById('search-cat-filter');
+  const cur = sel.value || '0';
+  sel.innerHTML = '<option value="0">All Categories</option>' +
+    cats.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  sel.value = cur;
 }
 
 async function searchTracks() {
   const q = document.getElementById('search-box').value;
-  const res = await fetch('/api/tracks?q=' + encodeURIComponent(q));
+  const cat = document.getElementById('search-cat-filter').value || '0';
+  const res = await fetch(`/api/tracks?q=${encodeURIComponent(q)}&category_id=${cat}`);
   const tracks = await res.json();
   document.getElementById('search-body').innerHTML = (tracks || []).map(t =>
     `<tr><td>${t.artist}</td><td>${t.title}</td><td>${t.category || '-'}</td><td>${t.play_count}</td>
@@ -585,7 +669,7 @@ async function updateEventFormUI() {
   const valInput = document.getElementById('ev-sched-val');
   const daysWrap = document.getElementById('sched-days-wrap');
   const dateInput = document.getElementById('ev-sched-date');
-  
+
   daysWrap.style.display = (st === 'weekly') ? 'inline-block' : 'none';
   dateInput.style.display = (st === 'yearly') ? 'inline-block' : 'none';
 
@@ -599,13 +683,14 @@ async function updateEventFormUI() {
   const pSel = document.getElementById('ev-param-select');
   const pScanCat = document.getElementById('ev-scan-cat');
   const pSayMode = document.getElementById('ev-saytime-mode');
+  const pToggleState = document.getElementById('ev-toggle-state');
 
   pText.style.display = 'none';
   pBtn.style.display = 'none';
   pSel.style.display = 'none';
   pScanCat.style.display = 'none';
   pSayMode.style.display = (at === 'say_time') ? 'inline-block' : 'none';
-  document.getElementById('ev-toggle-state').style.display = (at === 'toggle_event') ? 'inline-block' : 'none';
+  pToggleState.style.display = (at === 'toggle_event') ? 'inline-block' : 'none';
 
   if (at === 'script') {
     pText.style.display = 'inline-block';
@@ -638,7 +723,7 @@ async function updateEventFormUI() {
     const res = await fetch('/api/events');
     const evs = (await res.json()) || [];
     pSel.innerHTML = evs
-      .filter(ev => ev.id !== editingEventID) // prevent selecting itself
+      .filter(ev => ev.id !== editingEventID)
       .map(ev => `<option value="${ev.id}">${ev.name} (#${ev.id})</option>`)
       .join('');
   }
@@ -710,6 +795,10 @@ async function editEvent(idx) {
 
   if (e.action_type === 'play_category' || e.action_type === 'switch_rotation') {
     document.getElementById('ev-param-select').value = e.action_param;
+  } else if (e.action_type === 'toggle_event' && e.action_param.startsWith('{')) {
+    const parsed = JSON.parse(e.action_param);
+    document.getElementById('ev-param-select').value = String(parsed.event_id || '');
+    document.getElementById('ev-toggle-state').value = parsed.enabled ? 'true' : 'false';
   } else if (e.action_type === 'scan_folder' && e.action_param.startsWith('{')) {
     const parsed = JSON.parse(e.action_param);
     document.getElementById('ev-param-text').value = parsed.directory || '';
@@ -718,10 +807,6 @@ async function editEvent(idx) {
     const parsed = JSON.parse(e.action_param);
     document.getElementById('ev-saytime-mode').value = parsed.mode || 'overlay';
     document.getElementById('ev-param-text').value = parsed.dir || '';
-  } else if (e.action_type === 'toggle_event' && e.action_param.startsWith('{')) {
-    const parsed = JSON.parse(e.action_param);
-    document.getElementById('ev-param-select').value = String(parsed.event_id || '');
-    document.getElementById('ev-toggle-state').value = parsed.enabled ? 'true' : 'false';
   } else {
     document.getElementById('ev-param-text').value = e.action_param;
   }
@@ -758,6 +843,11 @@ async function saveEvent() {
   let actionParam = '';
   if (at === 'play_category' || at === 'switch_rotation') {
     actionParam = document.getElementById('ev-param-select').value;
+  } else if (at === 'toggle_event') {
+    actionParam = JSON.stringify({
+      event_id: parseInt(document.getElementById('ev-param-select').value) || 0,
+      enabled: document.getElementById('ev-toggle-state').value === 'true'
+    });
   } else if (at === 'scan_folder') {
     actionParam = JSON.stringify({
       directory: document.getElementById('ev-param-text').value.trim(),
@@ -769,11 +859,6 @@ async function saveEvent() {
       mode: document.getElementById('ev-saytime-mode').value,
       dir: document.getElementById('ev-param-text').value.trim(),
       duck_vol: 25
-    });
-  } else if (at === 'toggle_event') {
-    actionParam = JSON.stringify({
-      event_id: parseInt(document.getElementById('ev-param-select').value) || 0,
-      enabled: document.getElementById('ev-toggle-state').value === 'true'
     });
   } else {
     actionParam = document.getElementById('ev-param-text').value.trim();
@@ -826,11 +911,7 @@ async function loadTrackManager() {
   document.getElementById('cat-list-bar').innerHTML = allCategories.map(c => {
     const safe = c.name.replace(/'/g, "\\'");
     const delBtn = c.id > 1 ? `<button class="danger" style="padding:2px 6px;" onclick="deleteCategory(${c.id}, '${safe}')">x</button>` : '';
-    return `<span class="badge" style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px;">
-      ${c.name}
-      <button style="padding:2px 6px;" onclick="renameCategory(${c.id}, '${safe}')">Rename</button>
-      ${delBtn}
-    </span>`;
+    return `<span class="badge" style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px;">${c.name}<button style="padding:2px 6px;" onclick="renameCategory(${c.id}, '${safe}')">Rename</button>${delBtn}</span>`;
   }).join('');
 
   const filter = document.getElementById('mgr-cat-filter');
@@ -852,6 +933,13 @@ async function loadTrackManager() {
   toggleScanNewCat();
 
   loadManagedTracks(1);
+}
+
+function toggleScanNewCat() {
+  const sel = document.getElementById('scan-cat-select').value;
+  const newInput = document.getElementById('scan-cat-new');
+  newInput.style.display = (sel === '__new__') ? 'inline-block' : 'none';
+  if (sel === '__new__') newInput.focus();
 }
 
 async function createCategory() {
@@ -908,14 +996,7 @@ async function loadManagedTracks(page) {
     const opts = allCategories.map(c =>
       `<option value="${c.id}" ${c.id === t.category_id ? 'selected' : ''}>${c.name}</option>`
     ).join('');
-    return `<tr>
-      <td><input type="checkbox" class="track-chk" value="${t.id}"></td>
-      <td>${t.artist}</td>
-      <td>${t.title}</td>
-      <td><select onchange="updateTrack(${t.id}, this.value, ${t.enabled})">${opts}</select></td>
-      <td><input type="checkbox" ${t.enabled ? 'checked' : ''} onchange="updateTrack(${t.id}, ${t.category_id}, this.checked)"></td>
-      <td>${t.play_count}</td>
-    </tr>`;
+    return `<tr><td><input type="checkbox" class="track-chk" value="${t.id}"></td><td>${t.artist}</td><td>${t.title}</td><td><select onchange="updateTrack(${t.id}, this.value, ${t.enabled})">${opts}</select></td><td><input type="checkbox" ${t.enabled ? 'checked' : ''} onchange="updateTrack(${t.id}, ${t.category_id}, this.checked)"></td><td>${t.play_count}</td></tr>`;
   }).join('');
 }
 
@@ -935,26 +1016,14 @@ async function updateTrack(id, categoryId, enabled) {
   await post('/api/manage/tracks/update', { id: id, category_id: parseInt(categoryId), enabled: !!enabled });
 }
 
-function toggleScanNewCat() {
-  const sel = document.getElementById('scan-cat-select').value;
-  const newInput = document.getElementById('scan-cat-new');
-  newInput.style.display = (sel === '__new__') ? 'inline-block' : 'none';
-  if (sel === '__new__') newInput.focus();
-}
-
 async function startWebScan() {
   const directory = document.getElementById('scan-dir').value.trim();
   const sel = document.getElementById('scan-cat-select').value;
-  const category = (sel === '__new__')
-    ? document.getElementById('scan-cat-new').value.trim()
-    : sel;
+  const category = (sel === '__new__') ? document.getElementById('scan-cat-new').value.trim() : sel;
   const clean = document.getElementById('scan-clean').checked;
 
   if (!directory) return;
-  if (sel === '__new__' && !category) {
-    alert('Please enter a name for the new category.');
-    return;
-  }
+  if (sel === '__new__' && !category) { alert('Please enter a name for the new category.'); return; }
 
   const res = await fetch('/api/scan', {
     method: 'POST',
@@ -983,50 +1052,12 @@ async function pollScanStatus() {
   }
 }
 
-async function loadSettings() {
-  const [cfgRes, devRes] = await Promise.all([fetch('/api/config'), fetch('/api/devices')]);
-  const cfg = await cfgRes.json();
-  const devs = (await devRes.json()) || [];
-
-  const sel = document.getElementById('cfg-device');
-  sel.innerHTML = '<option value="">Default OS Output</option>' +
-    devs.map(d => `<option value="${d}">${d}</option>`).join('');
-  if (cfg.audio_device && !devs.includes(cfg.audio_device)) {
-    sel.innerHTML += `<option value="${cfg.audio_device}">${cfg.audio_device} (Offline)</option>`;
-  }
-  sel.value = cfg.audio_device || '';
-  document.getElementById('cfg-port').value = cfg.web_port || 8080;
-  document.getElementById('cfg-autoplay').checked = !!cfg.auto_play;
-  document.getElementById('cfg-split-artists').checked = cfg.split_multi_artists !== false;
-}
-
-async function saveSettings() {
-  const res = await fetch('/api/config');
-  const cfg = await res.json();
-  cfg.audio_device = document.getElementById('cfg-device').value.trim();
-  cfg.web_port = parseInt(document.getElementById('cfg-port').value) || 8080;
-  cfg.auto_play = document.getElementById('cfg-autoplay').checked;
-  cfg.split_multi_artists = document.getElementById('cfg-split-artists').checked;
-  await post('/api/config', cfg);
-  alert('Settings saved to config.json');
-}
-
-async function setVolume(val) {
-  document.getElementById('vol-label').textContent = val + '%';
-  await post('/api/volume?val=' + encodeURIComponent(val));
-}
-
-let browserTargetInput = '';
-let browserDirsOnly = false;
-let browserParent = '';
-
 function openBrowser(targetInputId, dirsOnly) {
   browserTargetInput = targetInputId;
   browserDirsOnly = dirsOnly;
-  document.getElementById('browser-title').textContent = dirsOnly ? 'Select Folder' : 'Select Script File';
+  document.getElementById('browser-title').textContent = dirsOnly ? 'Select Folder' : 'Select File';
   document.getElementById('btn-select-folder').style.display = dirsOnly ? 'inline-block' : 'none';
   document.getElementById('browser-modal').style.display = 'flex';
-
   const existing = document.getElementById(targetInputId).value.trim();
   browseDir(existing || '');
 }
@@ -1039,6 +1070,7 @@ function selectCurrentFolder() {
   const cur = document.getElementById('browser-current').value;
   if (!cur) return;
   document.getElementById(browserTargetInput).value = cur;
+  if (browserTargetInput === 'cfg-saytime') markSettingsDirty();
   closeBrowser();
 }
 
@@ -1056,24 +1088,143 @@ async function browseDir(path) {
   document.getElementById('browser-list').innerHTML = (data.entries || []).map(item => {
     const safeAttr = item.path.replace(/"/g, '&quot;');
     if (item.is_dir) {
-      return `<tr style="cursor:pointer;" data-path="${safeAttr}" onclick="browseDir(this.dataset.path)">
-        <td><strong>[DIR]</strong> ${item.name}</td>
-      </tr>`;
+      return `<tr style="cursor:pointer;" data-path="${safeAttr}" onclick="browseDir(this.dataset.path)"><td><strong>[DIR]</strong> ${item.name}</td></tr>`;
     }
-    return `<tr style="cursor:pointer;" data-path="${safeAttr}" onclick="pickFile(this.dataset.path)">
-      <td>${item.name}</td>
-    </tr>`;
+    return `<tr style="cursor:pointer;" data-path="${safeAttr}" onclick="pickFile(this.dataset.path)"><td>${item.name}</td></tr>`;
   }).join('');
 }
 
 function pickFile(path) {
   document.getElementById(browserTargetInput).value = path;
+  if (browserTargetInput === 'cfg-tts-bin') { refreshTTSVoices(); markSettingsDirty(); }
   closeBrowser();
+}
+
+function markSettingsDirty() {
+  document.getElementById('cfg-dirty-badge').style.display = 'inline-block';
+}
+
+function markAnnouncementsDirty() {
+  document.getElementById('ann-dirty-badge').style.display = 'inline-block';
+}
+
+async function refreshTTSVoices(selectedVoice) {
+  const bin = document.getElementById('cfg-tts-bin').value.trim();
+  const res = await fetch('/api/tts/voices?bin=' + encodeURIComponent(bin));
+  const voices = (await res.json()) || [];
+
+  const sel = document.getElementById('cfg-tts-voice');
+  const current = selectedVoice !== undefined ? selectedVoice : sel.value;
+  sel.innerHTML = '<option value="">OS Default Voice</option>' +
+    voices.map(v => `<option value="${v}">${v}</option>`).join('');
+
+  if (current && !voices.includes(current)) {
+    sel.innerHTML += `<option value="${current}">${current}</option>`;
+  }
+  sel.value = current || '';
+}
+
+function applyBalconPreset() {
+  const binInput = document.getElementById('cfg-tts-bin');
+  if (!binInput.value.trim()) binInput.value = 'bin\\balcon.exe';
+  document.getElementById('cfg-tts-args').value = '-n "%voice%" -t "%text%" -w "%out%"';
+  markSettingsDirty();
+  refreshTTSVoices();
+}
+
+async function loadSettings() {
+  const [cfgRes, devRes] = await Promise.all([fetch('/api/config'), fetch('/api/devices')]);
+  const cfg = await cfgRes.json();
+  const devs = (await devRes.json()) || [];
+
+  const sel = document.getElementById('cfg-device');
+  sel.innerHTML = '<option value="">Default OS Output</option>' +
+    devs.map(d => `<option value="${d}">${d}</option>`).join('');
+  if (cfg.audio_device && !devs.includes(cfg.audio_device)) {
+    sel.innerHTML += `<option value="${cfg.audio_device}">${cfg.audio_device} (Offline)</option>`;
+  }
+  sel.value = cfg.audio_device || '';
+  document.getElementById('cfg-port').value = cfg.web_port || 8080;
+  document.getElementById('cfg-autoplay').checked = !!cfg.auto_play;
+  document.getElementById('cfg-split-artists').checked = cfg.split_multi_artists !== false;
+  document.getElementById('cfg-saytime').value = cfg.say_time_dir || './SayTime';
+  document.getElementById('cfg-tts-bin').value = cfg.tts_bin || '';
+  document.getElementById('cfg-tts-args').value = cfg.tts_args || '';
+  await refreshTTSVoices(cfg.tts_voice || '');
+  document.getElementById('cfg-dirty-badge').style.display = 'none';
+}
+
+async function saveSettings() {
+  const res = await fetch('/api/config');
+  const cfg = await res.json();
+  cfg.audio_device = document.getElementById('cfg-device').value.trim();
+  cfg.web_port = parseInt(document.getElementById('cfg-port').value) || 8080;
+  cfg.auto_play = document.getElementById('cfg-autoplay').checked;
+  cfg.split_multi_artists = document.getElementById('cfg-split-artists').checked;
+  cfg.say_time_dir = document.getElementById('cfg-saytime').value.trim() || './SayTime';
+  cfg.tts_bin = document.getElementById('cfg-tts-bin').value.trim();
+  cfg.tts_args = document.getElementById('cfg-tts-args').value.trim();
+  cfg.tts_voice = document.getElementById('cfg-tts-voice').value;
+  await post('/api/config', cfg);
+  document.getElementById('cfg-dirty-badge').style.display = 'none';
+  alert('Station settings saved to config.json');
+}
+
+async function testTTS() {
+  const res = await fetch('/api/tts/test', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      text: 'Now playing: Queen, Bohemian Rhapsody.',
+      tts_bin: document.getElementById('cfg-tts-bin').value.trim(),
+      tts_args: document.getElementById('cfg-tts-args').value.trim(),
+      tts_voice: document.getElementById('cfg-tts-voice').value
+    })
+  });
+  if (!res.ok) alert('TTS Error: ' + await res.text());
+}
+
+async function loadAnnouncements() {
+  const res = await fetch('/api/announcements');
+  const a = await res.json();
+  document.getElementById('ann-enabled').checked = !!a.enabled;
+  document.getElementById('ann-sel-mode').value = a.selection_mode || 'random';
+  document.getElementById('ann-play-mode').value = a.playback_mode || 'overlay';
+  document.getElementById('ann-duck').value = a.duck_volume || 25;
+  document.getElementById('ann-pre-n').value = a.pre_every_n ?? 3;
+  document.getElementById('ann-post-n').value = a.post_every_n ?? 5;
+  document.getElementById('ann-post-all').checked = a.post_list_all !== false;
+  document.getElementById('ann-cats').value = (a.categories || []).join(', ');
+  document.getElementById('ann-pre-list').value = (a.pre || []).join('\n');
+  document.getElementById('ann-post-list').value = (a.post || []).join('\n');
+  document.getElementById('ann-dirty-badge').style.display = 'none';
+}
+
+async function saveAnnouncements() {
+  const cats = document.getElementById('ann-cats').value.split(',').map(s => s.trim()).filter(Boolean);
+  const pre = document.getElementById('ann-pre-list').value.split('\n').map(s => s.trim()).filter(Boolean);
+  const postLines = document.getElementById('ann-post-list').value.split('\n').map(s => s.trim()).filter(Boolean);
+
+  await post('/api/announcements', {
+    enabled: document.getElementById('ann-enabled').checked,
+    selection_mode: document.getElementById('ann-sel-mode').value,
+    playback_mode: document.getElementById('ann-play-mode').value,
+    duck_volume: parseInt(document.getElementById('ann-duck').value) || 25,
+    categories: cats,
+    pre_every_n: parseInt(document.getElementById('ann-pre-n').value) || 0,
+    post_every_n: parseInt(document.getElementById('ann-post-n').value) || 0,
+    post_list_all: document.getElementById('ann-post-all').checked,
+    pre: pre,
+    post: postLines
+  });
+  document.getElementById('ann-dirty-badge').style.display = 'none';
+  alert('Announcements saved to announcements.json');
 }
 
 setInterval(refreshStatus, 1000);
 refreshStatus();
 searchTracks();
+loadLiveCategories();
 updateEventFormUI();
 </script>
 </body>

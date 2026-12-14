@@ -14,15 +14,17 @@ X - Script path should be an os file select?
 X - Time announcements
 X - Scan music folder via Web UI should invoke an os folder selection? Category should allow pull down or new?
 X - Allow events to be enabled/disabled without having to delete them
+X - Last 10% of a audio file should show red in the WebUI progress bar to indicate end of song is close
+X - Use text to speech, to announce pre and post song Title/Artist.
+X - Library search should allow selecting a Category, i.e. only show me Christmas....
+X - Save Volume setting in config.json
 
-Library search should allow selecting a Category, i.e. only show me Christmas....
 History amount selectable, 25, 50, 75, custom?
 Selectable Recent Event Execution Log date/time, days, hours, minutes?
 Default rules on first time use.
-Use text to speech, to announce pre and post song Title/Artist. Allow for a announce.json to have pre and post song announce text, example: "This was %artist%, playing %song%"
 Ctrl-C handler, Shutdown/Restart from Web UI
 Shown log in WebUI, should allow filtering?
 Run as a background service
+Add custom rotation, i.e. user can create a custom SQL statement.
+Allow Artist seperation, Title Seperation and Track Seperation to be changed in scripts and events for a rotation.
 README.MD
-Saving/Restoring settings in a json file
-Last 10% of a audio file should show red in the WebUI progress bar to indicate end of song is close

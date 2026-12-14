@@ -540,6 +540,56 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 			"entries": entries,
 		})
 	})
+
+	// Announcements: GET or POST update announcements.json
+	mux.HandleFunc("/api/announcements", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var cfg AnnouncementConfig
+			if json.NewDecoder(r.Body).Decode(&cfg) == nil {
+				saveAnnouncements("announcements.json", cfg)
+			}
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		writeJSON(w, loadAnnouncements("announcements.json"))
+	})
+
+	// Test TTS voice immediately using current UI values (or saved config)
+	mux.HandleFunc("/api/tts/test", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Text     string `json:"text"`
+			TTSBin   string `json:"tts_bin"`
+			TTSArgs  string `json:"tts_args"`
+			TTSVoice string `json:"tts_voice"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Text == "" {
+			body.Text = "Now playing: Queen, Bohemian Rhapsody."
+		}
+
+		appCfg := loadConfig("config.json")
+		if body.TTSBin != "" || body.TTSVoice != "" || body.TTSArgs != "" {
+			appCfg.TTSBin = body.TTSBin
+			appCfg.TTSArgs = body.TTSArgs
+			appCfg.TTSVoice = body.TTSVoice
+		}
+
+		outWav := filepath.Join(os.TempDir(), "goradio_tts_test.wav")
+		if err := synthesizeSpeech(body.Text, outWav, appCfg); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		go engine.PlayClips([]QueueItem{{FilePath: outWav}}, appCfg.AudioDevice, engine.GetVolume())
+		w.WriteHeader(http.StatusOK)
+	})
+    
+	mux.HandleFunc("/api/tts/voices", func(w http.ResponseWriter, r *http.Request) {
+		bin := r.URL.Query().Get("bin")
+		if bin == "" {
+			bin = loadConfig("config.json").TTSBin
+		}
+		writeJSON(w, getAvailableVoices(bin))
+	})
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

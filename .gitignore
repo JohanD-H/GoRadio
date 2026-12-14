@@ -4,6 +4,8 @@
 .venv
 .vscode/
 __pycache__
+TTS-Templates
+bin
 *.exe
 *.csv
 *.json
@@ -16,3 +18,5 @@ __pycache__
 *.zip
 *.db
 Thumbs.db
+radio.*
+go.sum

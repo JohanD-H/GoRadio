@@ -60,12 +60,25 @@ func startWebServer(db *sql.DB, engine *PlayerEngine, port int) {
 
 	mux.HandleFunc("/api/tracks", func(w http.ResponseWriter, r *http.Request) {
 		q := "%" + r.URL.Query().Get("q") + "%"
-		rows, err := db.Query(`
-			SELECT t.id, t.artist, t.title, COALESCE(c.name, ''), t.duration_sec, t.play_count
-			FROM tracks t LEFT JOIN categories c ON t.category_id = c.id
-			WHERE t.artist LIKE ? OR t.title LIKE ?
-			ORDER BY t.artist ASC, t.title ASC LIMIT 50
-		`, q, q)
+		catID, _ := strconv.Atoi(r.URL.Query().Get("category_id"))
+
+		var rows *sql.Rows
+		var err error
+		if catID > 0 {
+			rows, err = db.Query(`
+				SELECT t.id, t.artist, t.title, COALESCE(c.name, ''), t.duration_sec, t.play_count
+				FROM tracks t LEFT JOIN categories c ON t.category_id = c.id
+				WHERE (t.artist LIKE ? OR t.title LIKE ?) AND t.category_id = ?
+				ORDER BY t.artist ASC, t.title ASC LIMIT 50
+			`, q, q, catID)
+		} else {
+			rows, err = db.Query(`
+				SELECT t.id, t.artist, t.title, COALESCE(c.name, ''), t.duration_sec, t.play_count
+				FROM tracks t LEFT JOIN categories c ON t.category_id = c.id
+				WHERE t.artist LIKE ? OR t.title LIKE ?
+				ORDER BY t.artist ASC, t.title ASC LIMIT 50
+			`, q, q)
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

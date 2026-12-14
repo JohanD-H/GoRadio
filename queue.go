@@ -57,9 +57,6 @@ func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) 
 func (p *PlayerEngine) GetVolume() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.volume <= 0 && !p.current.IsPlaying {
-		return 100
-	}
 	return p.volume
 }
 

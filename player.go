@@ -140,6 +140,7 @@ func pickTrackForStep(db *sql.DB, step RotationStep) (id int, path, artist, titl
 
 func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 	stepIndex := 0
+	announcer := &Announcer{}
 
 	if deviceName != "" {
 		fmt.Printf("Routing audio output to: %s\n", deviceName)
@@ -199,7 +200,29 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			}
 			continue
 		}
-            
+
+		appCfg := loadConfig("config.json")
+		preWav, preMode, duckVol := announcer.BuildPreAnnouncement(next, appCfg)
+
+		if preWav != "" {
+			if preMode == "overlay" {
+				// Start song ducked, play pre-announcement over intro in background, then restore volume
+				origVol := engine.GetVolume()
+				if origVol > duckVol {
+					engine.SetVolume(duckVol)
+				}
+				go func(wav string, restoreVol int, wasDucked bool) {
+					engine.PlayClips([]QueueItem{{FilePath: wav}}, deviceName, restoreVol)
+					if wasDucked && engine.GetState().IsPlaying && !engine.IsPaused() {
+						engine.SetVolume(restoreVol)
+					}
+				}(preWav, origVol, origVol > duckVol)
+			} else {
+				// "separate": play pre-announcement cleanly before song starts
+				engine.PlayClips([]QueueItem{{FilePath: preWav}}, deviceName, engine.GetVolume())
+			}
+		}
+
 		// 3. Update live NowPlayingState
 		engine.mu.Lock()
 		engine.skipRequested = false
@@ -259,24 +282,27 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 
 			_ = cmd.Run()
 
-      		engine.mu.Lock()
-  		    engine.activeCmd = nil
-  		    wasPaused := engine.paused
-  		    wasVolChange := engine.volChanged
-  		    engine.volChanged = false
-  		    engine.mu.Unlock()
+			engine.mu.Lock()
+			engine.activeCmd = nil
+			wasPaused := engine.paused
+			wasVolChange := engine.volChanged
+			engine.volChanged = false
+			engine.mu.Unlock()
 
-  		    if !wasPaused && !wasVolChange {
-  			   break
-  		    }
+			if !wasPaused && !wasVolChange {
+				break
+			}
 		}
 
 		engine.mu.Lock()
 		engine.current.IsPlaying = false
 		engine.mu.Unlock()
+
+		if postWav := announcer.BuildPostAnnouncement(next, appCfg); postWav != "" {
+			engine.PlayClips([]QueueItem{{FilePath: postWav}}, deviceName, engine.GetVolume())
+		}
 	}
 }
-
 // Helper for standalone files injected by event scripts that aren't in SQLite
 func probeDuration(path string) float64 {
 	cmd := exec.Command("ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", path)
