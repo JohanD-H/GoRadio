@@ -30,6 +30,8 @@ import (
 	"fmt"
 	"log"
 	"os"
+    "os/signal"
+    "syscall"
 )
 
 func main() {
@@ -94,8 +96,25 @@ func main() {
 	shouldPlay := *play || (cfg.AutoPlay && *scanPath == "" && !*clean)
 	if shouldPlay {
 		engine := &PlayerEngine{volume: cfg.Volume}
+		shutdownCh := make(chan struct{})
+
 		go startEventScheduler(db, engine)
-		go startWebServer(db, engine, cfg.WebPort)
-		startPlaybackLoop(db, engine, cfg.AudioDevice)
+		go startWebServer(db, engine, cfg.WebPort, shutdownCh)
+		go startPlaybackLoop(db, engine, cfg.AudioDevice)
+
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+
+		select {
+		case sig := <-sigCh:
+			fmt.Printf("\nReceived signal (%v), shutting down GoRadio...\n", sig)
+		case <-shutdownCh:
+			fmt.Println("\nShutdown requested from Web UI, shutting down GoRadio...")
+		}
+
+		engine.Stop()
+		_, _ = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE);`)
+		_ = db.Close()
+		fmt.Println("GoRadio stopped cleanly.")
 	}
 }

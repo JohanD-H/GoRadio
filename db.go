@@ -75,6 +75,7 @@ func initDB(dbPath string) (*sql.DB, error) {
 	   artist_repeat_min INTEGER DEFAULT 60,
 	   track_repeat_min INTEGER DEFAULT 240,
        title_repeat_min INTEGER DEFAULT 120,
+       custom_sql TEXT DEFAULT '',
 	   FOREIGN KEY(rotation_id) REFERENCES rotations(id) ON DELETE CASCADE,
 	   FOREIGN KEY(category_id) REFERENCES categories(id) ON DELETE CASCADE
     );
@@ -99,6 +100,8 @@ func initDB(dbPath string) (*sql.DB, error) {
 	_, _ = db.Exec(`UPDATE events SET schedule_type = 'hourly', schedule_value = SUBSTR(trigger_time, 2) WHERE schedule_value = '' AND trigger_time LIKE '*:%'`)
 	_, _ = db.Exec(`UPDATE events SET schedule_type = 'daily', schedule_value = trigger_time WHERE schedule_value = '' AND trigger_time != ''`)
 	_, _ = db.Exec(`UPDATE events SET action_param = script_path WHERE action_param = '' AND script_path != ''`)
+
+	_, _ = db.Exec(`ALTER TABLE rotation_steps ADD COLUMN custom_sql TEXT DEFAULT ''`)
 
 	return db, err
 }

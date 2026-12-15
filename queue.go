@@ -43,6 +43,16 @@ type PlayerEngine struct {
 	volChanged    bool
 }
 
+func (p *PlayerEngine) Stop() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.paused = true
+	p.current.IsPlaying = false
+	if p.activeCmd != nil && p.activeCmd.Process != nil {
+		_ = p.activeCmd.Process.Kill()
+	}
+}
+
 func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) {
 	for _, item := range items {
 		args := []string{"-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", strconv.Itoa(vol), item.FilePath}

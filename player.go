@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+    "strings"
 	"strconv"
 	"time"
 )
@@ -18,12 +19,14 @@ type RotationStep struct {
 	ArtistRepeatMin int
 	TitleRepeatMin  int
 	TrackRepeatMin  int
+	CustomSQL       string
 }
 
 func getActiveRotationSteps(db *sql.DB) ([]RotationStep, error) {
 	rows, err := db.Query(`
 		SELECT rs.category_id, c.name, rs.selection_mode,
-		       rs.artist_repeat_min, COALESCE(rs.title_repeat_min, 120), rs.track_repeat_min
+		       rs.artist_repeat_min, COALESCE(rs.title_repeat_min, 120), rs.track_repeat_min,
+               COALESCE(rs.custom_sql, ''), rs.CustomSQL
 		FROM rotation_steps rs
 		JOIN rotations r ON rs.rotation_id = r.id
 		JOIN categories c ON rs.category_id = c.id
@@ -73,6 +76,58 @@ func getRecentlyPlayedArtists(db *sql.DB, minutes int, splitMulti bool) map[stri
 }
 
 func pickTrackForStep(db *sql.DB, step RotationStep) (id int, path, artist, title string, duration float64, err error) {
+	splitMulti := loadConfig("config.json").SplitMultiArtists
+	blockedArtists := getRecentlyPlayedArtists(db, step.ArtistRepeatMin, splitMulti)
+
+	// 0. Custom SQL Mode: User supplies a SELECT returning (id, file_path, artist, title, duration_sec)
+	if step.SelectionMode == "custom_sql" && strings.TrimSpace(step.CustomSQL) != "" {
+		rows, qErr := db.Query(step.CustomSQL)
+		if qErr != nil {
+			fmt.Printf("[Custom SQL Error] %v\n", qErr)
+		} else {
+			defer rows.Close()
+			for rows.Next() {
+				var cID int
+				var cPath, cArtist, cTitle string
+				var cDur float64
+				if rows.Scan(&cID, &cPath, &cArtist, &cTitle, &cDur) != nil {
+					continue
+				}
+				// Verify track is enabled and passes Title + Artist+Title repeat windows
+				var ok int
+				errCheck := db.QueryRow(`
+					SELECT 1 FROM tracks
+					WHERE id = ? AND enabled = 1
+					  AND (last_played IS NULL OR last_played < datetime('now', '-' || ? || ' minutes'))
+					  AND LOWER(TRIM(title)) NOT IN (
+						  SELECT DISTINCT LOWER(TRIM(t.title)) FROM play_history h
+						  JOIN tracks t ON h.track_id = t.id
+						  WHERE h.played_at > datetime('now', '-' || ? || ' minutes')
+					  )
+					  AND (LOWER(TRIM(artist)) || '|' || LOWER(TRIM(title))) NOT IN (
+						  SELECT DISTINCT (LOWER(TRIM(t.artist)) || '|' || LOWER(TRIM(t.title))) FROM play_history h
+						  JOIN tracks t ON h.track_id = t.id
+						  WHERE h.played_at > datetime('now', '-' || ? || ' minutes')
+					  )
+				`, cID, step.TrackRepeatMin, step.TitleRepeatMin, step.TrackRepeatMin).Scan(&ok)
+				if errCheck != nil {
+					continue
+				}
+				// Verify multi-artist separation
+				conflict := false
+				for _, a := range extractArtists(cArtist, splitMulti) {
+					if blockedArtists[a] {
+						conflict = true
+						break
+					}
+				}
+				if !conflict {
+					return cID, cPath, cArtist, cTitle, cDur, nil
+				}
+			}
+		}
+	}
+
 	orderClause := "ORDER BY RANDOM()"
 	switch step.SelectionMode {
 	case "least_recently_played":
@@ -81,8 +136,8 @@ func pickTrackForStep(db *sql.DB, step RotationStep) (id int, path, artist, titl
 		orderClause = "ORDER BY play_count ASC, RANDOM()"
 	}
 
-	splitMulti := loadConfig("config.json").SplitMultiArtists
-	blockedArtists := getRecentlyPlayedArtists(db, step.ArtistRepeatMin, splitMulti)
+	splitMulti = loadConfig("config.json").SplitMultiArtists
+	blockedArtists = getRecentlyPlayedArtists(db, step.ArtistRepeatMin, splitMulti)
 
 	// 1. Primary Query: Enforce exact Artist+Title separation and Song Title separation in SQL,
 	//    pulling top 30 candidates so Go can filter multi-artist collisions cleanly.

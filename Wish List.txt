@@ -18,13 +18,14 @@ X - Last 10% of a audio file should show red in the WebUI progress bar to indica
 X - Use text to speech, to announce pre and post song Title/Artist.
 X - Library search should allow selecting a Category, i.e. only show me Christmas....
 X - Save Volume setting in config.json
+X - Library Search & Play Next - X in the search bar to clear the field!
+X - Add custom rotation, i.e. so user can create a custom SQL statement.
+X - Ctrl-C handler, Shutdown/Restart from Web UI
 
 History amount selectable, 25, 50, 75, custom?
 Selectable Recent Event Execution Log date/time, days, hours, minutes?
 Default rules on first time use.
-Ctrl-C handler, Shutdown/Restart from Web UI
 Shown log in WebUI, should allow filtering?
 Run as a background service
-Add custom rotation, i.e. user can create a custom SQL statement.
 Allow Artist seperation, Title Seperation and Track Seperation to be changed in scripts and events for a rotation.
 README.MD

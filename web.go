@@ -2,8 +2,8 @@ package main
 
 import (
 	"database/sql"
-	_ "embed"
 	"encoding/json"
+    _ "embed"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -12,7 +12,7 @@ import (
 //go:embed index.html
 var indexHTML []byte
 
-func startWebServer(db *sql.DB, engine *PlayerEngine, port int) {
+func startWebServer(db *sql.DB, engine *PlayerEngine, port int, shutdownCh chan struct{}) {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +105,7 @@ func startWebServer(db *sql.DB, engine *PlayerEngine, port int) {
 	})
 
 	// Register Rotation, Event, and Stats routes from web_admin.go
-	registerAdminRoutes(mux, db, engine)
+	registerAdminRoutes(mux, db, engine, shutdownCh)
 
 	addr := fmt.Sprintf(":%d", port)
 	fmt.Printf("Web UI available at http://localhost%s\n", addr)

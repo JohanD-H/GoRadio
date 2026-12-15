@@ -3,16 +3,20 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+    "fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
+    "strings"
 	"strconv"
+    "sync"
 	"sync/atomic"
+    "time"
 )
 
-func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
+func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, shutdownCh chan struct{}) {
 	// Categories list
 	// Categories: GET list, PUT rename, DELETE (moves tracks to Category 1)
 	mux.HandleFunc("/api/categories", func(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +110,6 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	// Rotation Steps: GET by rotation_id, POST add step, DELETE remove step
 	// Rotation Steps: GET by rotation_id, POST add step, PUT update step, DELETE remove step
 	mux.HandleFunc("/api/rotation-steps", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -119,12 +122,13 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 				ArtistRepeatMin int    `json:"artist_repeat_min"`
 				TitleRepeatMin  int    `json:"title_repeat_min"`
 				TrackRepeatMin  int    `json:"track_repeat_min"`
+				CustomSQL       string `json:"custom_sql"`
 			}
 			if json.NewDecoder(r.Body).Decode(&s) == nil {
 				_, _ = db.Exec(`
-					INSERT INTO rotation_steps (rotation_id, step_order, category_id, selection_mode, artist_repeat_min, title_repeat_min, track_repeat_min)
-					VALUES (?, ?, ?, ?, ?, ?, ?)`,
-					s.RotationID, s.StepOrder, s.CategoryID, s.SelectionMode, s.ArtistRepeatMin, s.TitleRepeatMin, s.TrackRepeatMin)
+					INSERT INTO rotation_steps (rotation_id, step_order, category_id, selection_mode, artist_repeat_min, title_repeat_min, track_repeat_min, custom_sql)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+					s.RotationID, s.StepOrder, s.CategoryID, s.SelectionMode, s.ArtistRepeatMin, s.TitleRepeatMin, s.TrackRepeatMin, s.CustomSQL)
 			}
 			w.WriteHeader(http.StatusOK)
 
@@ -137,14 +141,15 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 				ArtistRepeatMin int    `json:"artist_repeat_min"`
 				TitleRepeatMin  int    `json:"title_repeat_min"`
 				TrackRepeatMin  int    `json:"track_repeat_min"`
+				CustomSQL       string `json:"custom_sql"`
 			}
 			if json.NewDecoder(r.Body).Decode(&s) == nil && s.ID > 0 {
 				_, _ = db.Exec(`
 					UPDATE rotation_steps
 					SET step_order = ?, category_id = ?, selection_mode = ?,
-					    artist_repeat_min = ?, title_repeat_min = ?, track_repeat_min = ?
+					    artist_repeat_min = ?, title_repeat_min = ?, track_repeat_min = ?, custom_sql = ?
 					WHERE id = ?`,
-					s.StepOrder, s.CategoryID, s.SelectionMode, s.ArtistRepeatMin, s.TitleRepeatMin, s.TrackRepeatMin, s.ID)
+					s.StepOrder, s.CategoryID, s.SelectionMode, s.ArtistRepeatMin, s.TitleRepeatMin, s.TrackRepeatMin, s.CustomSQL, s.ID)
 			}
 			w.WriteHeader(http.StatusOK)
 
@@ -153,29 +158,63 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 			_, _ = db.Exec(`DELETE FROM rotation_steps WHERE id = ?`, id)
 			w.WriteHeader(http.StatusOK)
 
-		default:
+		default: // GET
 			rotID, _ := strconv.Atoi(r.URL.Query().Get("rotation_id"))
 			rows, _ := db.Query(`
 				SELECT rs.id, rs.step_order, rs.category_id, c.name, rs.selection_mode,
-				       rs.artist_repeat_min, COALESCE(rs.title_repeat_min, 120), rs.track_repeat_min
+				       rs.artist_repeat_min, COALESCE(rs.title_repeat_min, 120), rs.track_repeat_min,
+				       COALESCE(rs.custom_sql, '')
 				FROM rotation_steps rs JOIN categories c ON rs.category_id = c.id
 				WHERE rs.rotation_id = ? ORDER BY rs.step_order ASC`, rotID)
 			defer rows.Close()
 			var list []map[string]any
 			for rows.Next() {
 				var id, order, catID, artRep, titleRep, trkRep int
-				var cat, mode string
-				if rows.Scan(&id, &order, &catID, &cat, &mode, &artRep, &titleRep, &trkRep) == nil {
+				var cat, mode, customSQL string
+				if rows.Scan(&id, &order, &catID, &cat, &mode, &artRep, &titleRep, &trkRep, &customSQL) == nil {
 					list = append(list, map[string]any{
 						"id": id, "step_order": order, "category_id": catID, "category": cat,
 						"selection_mode": mode, "artist_repeat_min": artRep,
 						"title_repeat_min": titleRep, "track_repeat_min": trkRep,
+						"custom_sql": customSQL,
 					})
 				}
 			}
 			writeJSON(w, list)
 		}
 	})
+
+    mux.HandleFunc("/api/rotation-steps/test-sql", func(w http.ResponseWriter, r *http.Request) {
+        var body struct{ SQL string `json:"sql"` }
+  	    if json.NewDecoder(r.Body).Decode(&body) != nil || strings.TrimSpace(body.SQL) == "" {
+  		    http.Error(w, "SQL query required", http.StatusBadRequest)
+  		    return
+  	    }
+  	    // Safety guard: only allow SELECT statements
+  	    if !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(body.SQL)), "SELECT ") {
+  		    http.Error(w, "Only SELECT queries are allowed", http.StatusBadRequest)
+  		    return
+  	    }
+  	    rows, err := db.Query(body.SQL)
+  	    if err != nil {
+  		    http.Error(w, err.Error(), http.StatusBadRequest)
+  		    return
+  	    }
+  	    defer rows.Close()
+
+  	    var preview []string
+  	    for rows.Next() && len(preview) < 5 {
+  		    var id int
+  		    var path, artist, title string
+  		    var dur float64
+  		    if err := rows.Scan(&id, &path, &artist, &title, &dur); err != nil {
+  			   http.Error(w, "Query must return 5 columns: id, file_path, artist, title, duration_sec", http.StatusBadRequest)
+  			   return
+  		    }
+  		    preview = append(preview, fmt.Sprintf("%s - %s (%.0fs)", artist, title, dur))
+  	    }
+  	    writeJSON(w, preview)
+    })
 
 	// Events: GET list, POST create, PUT update, DELETE remove
 	mux.HandleFunc("/api/events", func(w http.ResponseWriter, r *http.Request) {
@@ -589,6 +628,19 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine) {
 			bin = loadConfig("config.json").TTSBin
 		}
 		writeJSON(w, getAvailableVoices(bin))
+	})
+
+	var shutdownOnce sync.Once
+	mux.HandleFunc("/api/shutdown", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		go func() {
+			time.Sleep(150 * time.Millisecond) // let HTTP 200 reach the browser first
+			shutdownOnce.Do(func() { close(shutdownCh) })
+		}()
 	})
 }
 

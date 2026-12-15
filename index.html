@@ -22,7 +22,18 @@
   button:disabled { opacity: 0.45; cursor: not-allowed; }
   button.primary { background: #1a73e8; border-color: #1a73e8; }
   button.danger { background: #9e2a2b; border-color: #9e2a2b; }
-  input[type="text"], input[type="number"], select { background: #121417; color: #fff; border: 1px solid #3b424e; padding: 7px 10px; border-radius: 5px; margin-right: 6px; }
+  input[type="text"], input[type="search"], input[type="number"], select {
+    background: #121417;
+    color: #fff;
+    border: 1px solid #3b424e;
+    padding: 7px 10px;
+    border-radius: 5px;
+    margin-right: 6px;
+  }
+  input[type="search"]::-webkit-search-cancel-button {
+    cursor: pointer;
+    filter: invert(1);
+  }
   textarea { background: #121417; color: #fff; border: 1px solid #3b424e; padding: 7px 10px; border-radius: 5px; width: 100%; box-sizing: border-box; font-family: inherit; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.92rem; }
   td, th { text-align: left; padding: 8px; border-bottom: 1px solid #2d323b; }
@@ -76,7 +87,7 @@
   <div class="card">
     <h2>Library Search &amp; Play Next</h2>
     <div class="row-form">
-      <input id="search-box" type="text" style="flex:1; min-width:220px;" placeholder="Search artist or title..." onkeyup="searchTracks()">
+      <input id="search-box" type="search" style="flex:1; min-width:220px;" placeholder="Search artist or title..." oninput="searchTracks()">
       <select id="search-cat-filter" onchange="searchTracks()">
         <option value="0">All Categories</option>
       </select>
@@ -108,10 +119,11 @@
       <label>Order:</label>
       <input id="step-order" type="number" value="1" style="width:55px;">
       <select id="step-cat"></select>
-      <select id="step-mode">
+      <select id="step-mode" onchange="toggleCustomSQLBox()">
         <option value="least_recently_played">Least Recently Played</option>
         <option value="least_played">Least Played</option>
         <option value="random">Random</option>
+        <option value="custom_sql">Custom SQL Query</option>
       </select>
     </div>
     <div class="row-form">
@@ -141,6 +153,20 @@
       </select>
       <button id="btn-save-step" class="primary" onclick="saveStep()">Add Step</button>
       <button id="btn-cancel-step" style="display:none;" onclick="cancelEditStep()">Cancel</button>
+    </div>
+        <div id="custom-sql-box" style="display:none; margin-bottom:12px; padding:10px; background:#121417; border:1px solid #3b424e; border-radius:6px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <strong>Custom SQL Query (must return: <code>id, file_path, artist, title, duration_sec</code>)</strong>
+        <div>
+          <button type="button" onclick="insertSQLExample()">Load Example</button>
+          <button type="button" onclick="testCustomSQL()">Test SQL</button>
+        </div>
+      </div>
+      <textarea id="step-custom-sql" rows="3" placeholder="SELECT id, file_path, artist, title, duration_sec FROM tracks WHERE enabled = 1 AND play_count = 0 ORDER BY RANDOM() LIMIT 30"></textarea>
+      <div style="font-size:0.82rem; color:#b0b3b8; margin-top:6px;">
+        <strong>Reference Example (Never-played tracks under 4 minutes, or join categories):</strong><br>
+        <code>SELECT t.id, t.file_path, t.artist, t.title, t.duration_sec FROM tracks t JOIN categories c ON t.category_id = c.id WHERE t.enabled = 1 AND c.name = 'Normal' AND t.duration_sec BETWEEN 120 AND 240 ORDER BY t.last_played ASC NULLS FIRST, RANDOM() LIMIT 30</code>
+      </div>
     </div>
     <table>
       <thead><tr><th>Order</th><th>Category</th><th>Rule</th><th>Artist Sep</th><th>Title Sep</th><th>Track Sep</th><th>Actions</th></tr></thead>
@@ -266,7 +292,7 @@
     </div>
     <div id="cat-list-bar" class="row-form" style="gap: 8px;"></div>
     <div class="row-form">
-      <input id="mgr-search" type="text" placeholder="Filter artist/title..." onkeyup="loadManagedTracks(1)">
+      <input id="mgr-search" type="search" placeholder="Filter artist/title..." oninput="loadManagedTracks(1)">
       <select id="mgr-cat-filter" onchange="loadManagedTracks(1)">
         <option value="0">All Categories</option>
       </select>
@@ -330,6 +356,7 @@
       <span class="badge" title='Copyable placeholders: %voice%  %text%  %out%'>Tokens: %voice% %text% %out%</span>
     </div>
     <button class="primary" onclick="saveSettings()">Save Station Settings</button>
+    <button class="danger" style="float:right;" onclick="shutdownServer()">Shutdown Server</button>
     <span id="cfg-dirty-badge" class="badge" style="display:none; color:#fbbc04; margin-left:8px;">Unsaved changes</span>
   </div>
 
@@ -401,6 +428,14 @@ let browserTargetInput = '';
 let browserDirsOnly = false;
 let browserParent = '';
 
+async function shutdownServer() {
+  if (!confirm('Stop playback and shut down GoRadio?')) return;
+  try {
+    await fetch('/api/shutdown', { method: 'POST' });
+  } catch (e) {}
+  document.body.innerHTML = '<div style="text-align:center; margin-top:80px; color:#e4e6eb;"><h2>GoRadio has shut down cleanly.</h2><p>You can close this browser tab.</p></div>';
+}
+
 function showTab(name) {
   document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.nav button').forEach(el => el.classList.remove('active'));
@@ -418,6 +453,36 @@ function showTab(name) {
 function fmt(sec) {
   sec = Math.max(0, Math.floor(sec || 0));
   return `${Math.floor(sec / 60)}:${(sec % 60).toString().padStart(2, '0')}`;
+}
+
+function toggleCustomSQLBox() {
+  const mode = document.getElementById('step-mode').value;
+  document.getElementById('custom-sql-box').style.display = (mode === 'custom_sql') ? 'block' : 'none';
+}
+
+function insertSQLExample() {
+  document.getElementById('step-custom-sql').value =
+    "SELECT t.id, t.file_path, t.artist, t.title, t.duration_sec\n" +
+    "FROM tracks t JOIN categories c ON t.category_id = c.id\n" +
+    "WHERE t.enabled = 1 AND c.name = 'Normal' AND t.duration_sec BETWEEN 120 AND 240\n" +
+    "ORDER BY t.last_played ASC NULLS FIRST, RANDOM() LIMIT 30";
+}
+
+async function testCustomSQL() {
+  const sql = document.getElementById('step-custom-sql').value.trim();
+  const res = await fetch('/api/rotation-steps/test-sql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sql })
+  });
+  if (!res.ok) {
+    alert('SQL Error: ' + await res.text());
+    return;
+  }
+  const matches = (await res.json()) || [];
+  alert(matches.length > 0
+    ? 'Valid SQL! Top matches:\n• ' + matches.join('\n• ')
+    : 'Valid SQL, but 0 tracks matched.');
 }
 
 async function post(url, body) {
@@ -624,12 +689,17 @@ function editStep(idx) {
 
   document.getElementById('btn-save-step').textContent = 'Save Changes';
   document.getElementById('btn-cancel-step').style.display = 'inline-block';
+  
+  document.getElementById('step-custom-sql').value = s.custom_sql || '';
+  toggleCustomSQLBox();
 }
 
 function cancelEditStep() {
   editingStepID = 0;
   document.getElementById('btn-save-step').textContent = 'Add Step';
   document.getElementById('btn-cancel-step').style.display = 'none';
+  document.getElementById('step-custom-sql').value = '';
+  toggleCustomSQLBox(); 
 }
 
 async function saveStep() {
@@ -645,7 +715,8 @@ async function saveStep() {
     selection_mode: document.getElementById('step-mode').value,
     artist_repeat_min: artMin,
     title_repeat_min: titleMin,
-    track_repeat_min: trkMin
+    track_repeat_min: trkMin,
+    custom_sql: document.getElementById('step-custom-sql').value.trim()
   };
 
   await fetch('/api/rotation-steps', {
