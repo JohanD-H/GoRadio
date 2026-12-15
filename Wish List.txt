@@ -21,8 +21,10 @@ X - Save Volume setting in config.json
 X - Library Search & Play Next - X in the search bar to clear the field!
 X - Add custom rotation, i.e. so user can create a custom SQL statement.
 X - Ctrl-C handler, Shutdown/Restart from Web UI
+X - Allow Artist seperation, Title Seperation and Track Seperation to be changed in scripts and events for a rotation.
+X - Enable/Disable song announcements
 
-Allow Artist seperation, Title Seperation and Track Seperation to be changed in scripts and events for a rotation.
+Event order should automatically adjust to correct value?
 History amount selectable, 25, 50, 75, custom?
 Selectable Recent Event Execution Log date/time, days, hours, minutes?
 Shown log in WebUI, should allow filtering?

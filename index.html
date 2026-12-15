@@ -205,15 +205,17 @@
 
     <div class="row-form">
       <select id="ev-action-type" onchange="updateEventFormUI()">
-        <option value="script">Run External Script</option>
-        <option value="say_time">Say Current Time</option>
-        <option value="play_category">Play Track from Category</option>
-        <option value="switch_rotation">Switch Active Rotation</option>
-        <option value="toggle_event">Enable / Disable Event</option>
-        <option value="scan_folder">Scan Music Folder</option>
         <option value="clean_missing">Clean Missing Tracks</option>
+        <option value="play_category">Play Track from Category</option>
+        <option value="say_time">Say Current Time</option>
+        <option value="scan_folder">Scan Music Folder</option>
+        <option value="script">Run External Script</option>
+        <option value="set_separation">Set Rotation Separation</option>
         <option value="set_volume">Set Volume (0-100%)</option>
         <option value="skip_track">Skip Current Track</option>
+        <option value="switch_rotation">Switch Active Rotation</option>
+        <option value="toggle_announcements">Enable / Disable Announcements</option>
+        <option value="toggle_event">Enable / Disable Event</option>
       </select>
       <input id="ev-param-text" type="text" style="width:260px;" placeholder="Script path...">
       <button id="btn-ev-browse" type="button" onclick="browseEventParam()">Browse...</button>
@@ -228,7 +230,13 @@
         <option value="false">Disable Event</option>
       </select>
       <input id="ev-scan-cat" type="text" style="display:none; width:140px;" placeholder="Category (optional)">
-
+      <span id="ev-sep-box" style="display:none; gap:6px; align-items:center;">
+        <select id="ev-sep-rot"><option value="">Active Rotation</option></select>
+        <select id="ev-sep-cat"><option value="">All Categories</option></select>
+        <label>Art(m):</label><input id="ev-sep-art" type="number" style="width:55px;" placeholder="-">
+        <label>Title(m):</label><input id="ev-sep-tit" type="number" style="width:55px;" placeholder="-">
+        <label>Track(m):</label><input id="ev-sep-trk" type="number" style="width:55px;" placeholder="-">
+      </span>
       <label><input id="ev-enabled" type="checkbox" checked> Enabled</label>
       <button id="btn-save-ev" class="primary" onclick="saveEvent()">Add Event</button>
       <button id="btn-cancel-ev" style="display:none;" onclick="cancelEditEvent()">Cancel</button>
@@ -755,13 +763,15 @@ async function updateEventFormUI() {
   const pScanCat = document.getElementById('ev-scan-cat');
   const pSayMode = document.getElementById('ev-saytime-mode');
   const pToggleState = document.getElementById('ev-toggle-state');
+  const pSepBox = document.getElementById('ev-sep-box');
 
   pText.style.display = 'none';
   pBtn.style.display = 'none';
   pSel.style.display = 'none';
   pScanCat.style.display = 'none';
   pSayMode.style.display = (at === 'say_time') ? 'inline-block' : 'none';
-  pToggleState.style.display = (at === 'toggle_event') ? 'inline-block' : 'none';
+  pToggleState.style.display = (at === 'toggle_event' || at === 'toggle_announcements') ? 'inline-block' : 'none';
+  pSepBox.style.display = (at === 'set_separation') ? 'inline-flex' : 'none';
 
   if (at === 'script') {
     pText.style.display = 'inline-block';
@@ -797,6 +807,16 @@ async function updateEventFormUI() {
       .filter(ev => ev.id !== editingEventID)
       .map(ev => `<option value="${ev.id}">${ev.name} (#${ev.id})</option>`)
       .join('');
+  } else if (at === 'set_separation') {
+    const [rotRes, catRes] = await Promise.all([fetch('/api/rotations'), fetch('/api/categories')]);
+    const rots = (await rotRes.json()) || [];
+    const cats = (await catRes.json()) || [];
+    document.getElementById('ev-sep-rot').innerHTML =
+      '<option value="">Active Rotation</option>' +
+      rots.map(r => `<option value="${r.name}">${r.name}</option>`).join('');
+    document.getElementById('ev-sep-cat').innerHTML =
+      '<option value="">All Categories</option>' +
+      cats.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
   }
 }
 
@@ -866,10 +886,19 @@ async function editEvent(idx) {
 
   if (e.action_type === 'play_category' || e.action_type === 'switch_rotation') {
     document.getElementById('ev-param-select').value = e.action_param;
+  } else if (e.action_type === 'toggle_announcements') {
+    document.getElementById('ev-toggle-state').value = (e.action_param === 'true') ? 'true' : 'false';
   } else if (e.action_type === 'toggle_event' && e.action_param.startsWith('{')) {
     const parsed = JSON.parse(e.action_param);
     document.getElementById('ev-param-select').value = String(parsed.event_id || '');
     document.getElementById('ev-toggle-state').value = parsed.enabled ? 'true' : 'false';
+  } else if (e.action_type === 'set_separation' && e.action_param.startsWith('{')) {
+    const parsed = JSON.parse(e.action_param);
+    document.getElementById('ev-sep-rot').value = parsed.rotation_name || '';
+    document.getElementById('ev-sep-cat').value = parsed.category_name || '';
+    document.getElementById('ev-sep-art').value = parsed.artist_repeat_min ?? '';
+    document.getElementById('ev-sep-tit').value = parsed.title_repeat_min ?? '';
+    document.getElementById('ev-sep-trk').value = parsed.track_repeat_min ?? '';
   } else if (e.action_type === 'scan_folder' && e.action_param.startsWith('{')) {
     const parsed = JSON.parse(e.action_param);
     document.getElementById('ev-param-text').value = parsed.directory || '';
@@ -914,11 +943,25 @@ async function saveEvent() {
   let actionParam = '';
   if (at === 'play_category' || at === 'switch_rotation') {
     actionParam = document.getElementById('ev-param-select').value;
+  } else if (at === 'toggle_announcements') {
+    actionParam = document.getElementById('ev-toggle-state').value;
   } else if (at === 'toggle_event') {
     actionParam = JSON.stringify({
       event_id: parseInt(document.getElementById('ev-param-select').value) || 0,
       enabled: document.getElementById('ev-toggle-state').value === 'true'
     });
+  } else if (at === 'set_separation') {
+    const sepObj = {
+      rotation_name: document.getElementById('ev-sep-rot').value,
+      category_name: document.getElementById('ev-sep-cat').value
+    };
+    const artVal = document.getElementById('ev-sep-art').value.trim();
+    const titVal = document.getElementById('ev-sep-tit').value.trim();
+    const trkVal = document.getElementById('ev-sep-trk').value.trim();
+    if (artVal !== '') sepObj.artist_repeat_min = parseInt(artVal);
+    if (titVal !== '') sepObj.title_repeat_min = parseInt(titVal);
+    if (trkVal !== '') sepObj.track_repeat_min = parseInt(trkVal);
+    actionParam = JSON.stringify(sepObj);
   } else if (at === 'scan_folder') {
     actionParam = JSON.stringify({
       directory: document.getElementById('ev-param-text').value.trim(),

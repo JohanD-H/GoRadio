@@ -6,6 +6,9 @@
 __pycache__
 TTS-Templates
 bin
+Doc
+Scripts/php
+SQL
 *.exe
 *.csv
 *.json

@@ -27,12 +27,22 @@ type ScriptEventToggle struct {
 	Enabled bool   `json:"enabled"`
 }
 
+type ScriptSeparationUpdate struct {
+	RotationName    string `json:"rotation_name"`     // blank = currently active rotation
+	CategoryName    string `json:"category_name"`     // blank = all steps in that rotation
+	ArtistRepeatMin *int   `json:"artist_repeat_min"` // pointer so 0 is valid & omitted means unchanged
+	TitleRepeatMin  *int   `json:"title_repeat_min"`
+	TrackRepeatMin  *int   `json:"track_repeat_min"`
+}
+
 type ScriptResponse struct {
-	Action         string              `json:"action"`
-	SwitchRotation string              `json:"switch_rotation"`
-	Tracks         []QueueItem         `json:"tracks"`
-	Scan           *ScriptScanAction   `json:"scan,omitempty"`
-	ToggleEvents   []ScriptEventToggle `json:"toggle_events,omitempty"`
+	Action           string                  `json:"action"`
+	SwitchRotation   string                  `json:"switch_rotation"`
+	Tracks           []QueueItem             `json:"tracks"`
+	Scan             *ScriptScanAction       `json:"scan,omitempty"`
+	ToggleEvents     []ScriptEventToggle     `json:"toggle_events,omitempty"`
+	Announcements    *bool                   `json:"announcements,omitempty"`
+	UpdateSeparation *ScriptSeparationUpdate `json:"update_separation,omitempty"`
 }
 
 type ScheduledEvent struct {
@@ -310,6 +320,29 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 			}
 			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Overlaid %s (ducked to %d%%)", targetTime.Format("15:04"), opts.DuckVol))
 
+        case "toggle_announcements":
+            enabled := strings.EqualFold(strings.TrimSpace(ev.ActionParam), "true")
+		    ann := loadAnnouncements("announcements.json")
+		    ann.Enabled = enabled
+		    saveAnnouncements("announcements.json", ann)
+		    stateStr := "Disabled"
+		    if enabled {
+                stateStr = "Enabled"
+		    }
+		    logEventRun(db, ev.Name, "OK", stateStr+" DJ Voice Announcements")
+
+	    case "set_separation":
+		    var upd ScriptSeparationUpdate
+		    if err := json.Unmarshal([]byte(strings.TrimSpace(ev.ActionParam)), &upd); err != nil {
+			    logEventRun(db, ev.Name, "ERROR", "Invalid separation JSON")
+			    return
+		    }
+		    if err := applySeparationUpdate(db, upd); err != nil {
+			    logEventRun(db, ev.Name, "ERROR", err.Error())
+		    } else {
+			    logEventRun(db, ev.Name, "OK", "Updated rotation separation timers")
+		    }
+
 		default: // "queue"
 			engine.InsertTop(items)
 			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Queued %s after current track", targetTime.Format("15:04")))
@@ -407,6 +440,15 @@ func runEventScript(db *sql.DB, engine *PlayerEngine, eventName, scriptPath stri
 		}
 	}
 
+	if resp.Announcements != nil {
+		ann := loadAnnouncements("announcements.json")
+		ann.Enabled = *resp.Announcements
+		saveAnnouncements("announcements.json", ann)
+	}
+	if resp.UpdateSeparation != nil {
+		_ = applySeparationUpdate(db, *resp.UpdateSeparation)
+	}
+
     tracks := resolveEventTracks(db, resp.Tracks)
     
 	// Modify playback queue
@@ -471,4 +513,51 @@ func resolveEventTracks(db *sql.DB, items []QueueItem) []QueueItem {
 		}
 	}
 	return resolved
+}
+
+func applySeparationUpdate(db *sql.DB, upd ScriptSeparationUpdate) error {
+	var rotID int
+	if strings.TrimSpace(upd.RotationName) != "" {
+		if err := db.QueryRow(`SELECT id FROM rotations WHERE LOWER(name) = LOWER(?)`, strings.TrimSpace(upd.RotationName)).Scan(&rotID); err != nil {
+			return fmt.Errorf("rotation '%s' not found", upd.RotationName)
+		}
+	} else {
+		if err := db.QueryRow(`SELECT id FROM rotations WHERE active = 1 LIMIT 1`).Scan(&rotID); err != nil {
+			return fmt.Errorf("no active rotation found")
+		}
+	}
+
+	var catID int
+	if strings.TrimSpace(upd.CategoryName) != "" {
+		if err := db.QueryRow(`SELECT id FROM categories WHERE LOWER(name) = LOWER(?)`, strings.TrimSpace(upd.CategoryName)).Scan(&catID); err != nil {
+			return fmt.Errorf("category '%s' not found", upd.CategoryName)
+		}
+	}
+
+	var sets []string
+	var args []any
+	if upd.ArtistRepeatMin != nil {
+		sets = append(sets, "artist_repeat_min = ?")
+		args = append(args, *upd.ArtistRepeatMin)
+	}
+	if upd.TitleRepeatMin != nil {
+		sets = append(sets, "title_repeat_min = ?")
+		args = append(args, *upd.TitleRepeatMin)
+	}
+	if upd.TrackRepeatMin != nil {
+		sets = append(sets, "track_repeat_min = ?")
+		args = append(args, *upd.TrackRepeatMin)
+	}
+	if len(sets) == 0 {
+		return nil
+	}
+
+	query := fmt.Sprintf("UPDATE rotation_steps SET %s WHERE rotation_id = ?", strings.Join(sets, ", "))
+	args = append(args, rotID)
+	if catID > 0 {
+		query += " AND category_id = ?"
+		args = append(args, catID)
+	}
+	_, err := db.Exec(query, args...)
+	return err
 }
