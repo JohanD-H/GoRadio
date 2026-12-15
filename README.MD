@@ -23,6 +23,8 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Independent `Pre` and `Post` announcement intervals (e.g., pre-announce every 3rd song, back-announce every 5th song with a full list of `%recent_tracks%`).
   - Supports `Random` or `Sequential` template rotation and `Overlay` (auto-ducking music volume) or `Separate` playback styles.
   - Works out of the box with built-in OS speech engines (Windows SAPI5 / RHVoice, Linux `RHVoice-test` / `espeak-ng`, macOS `say`) or any custom CLI tool such as Balabolka (`balcon.exe`).
+- **Portable Backup & Transfer:**
+  - One-click JSON export/import in the Web UI transfers all Station Settings, DJ Announcements, Categories, Rotations, and Scheduled Events cleanly across machines or operating systems.
 
 ---
 
@@ -81,7 +83,7 @@ Open your browser to **`http://localhost:8080`** (or the port configured in `con
 
 ## Configuration Files
 
-GoRadio automatically generates its configuration files on first launch, and all settings can also be edited directly from the **Settings** tab in the Web UI:
+GoRadio automatically generates its configuration files on first launch (see `config.example.json` and `announcements.example.json` for reference), and all settings can also be edited directly from the **Settings** tab in the Web UI:
 
 - **`config.json`**: Stores database path, audio output device, web port, auto-play behavior, multi-artist repeat splitting, master volume, `SayTime` folder path, TTS executable/arguments/voice, and silence trimming thresholds.
 - **`announcements.json`**: Stores DJ voice announcement templates, `Pre`/`Post` frequencies, category filters, and ducking volume.
@@ -92,6 +94,16 @@ GoRadio automatically generates its configuration files on first launch, and all
 - `%title%` (or `%track%`) — Current track title
 - `%category%` — Current track category
 - `%recent_tracks%` — Comma-separated list of the last *N* tracks played (for multi-song post-announcements)
+
+---
+
+## Backup & Transfer
+
+To back up your setup or migrate to another machine (including cross-OS moves such as Windows to Linux/Raspberry Pi):
+
+1. Open the **Settings** tab and scroll to **Backup & Transfer Settings**.
+2. Click **Export All Settings (.json)** to download a portable `goradio-backup.json` bundle containing your `config.json`, `announcements.json`, Categories, Rotations (including Custom SQL rules), and Scheduled Events.
+3. On the destination machine, scan your music folders into the local `radio.db`, open **Settings**, and click **Import Settings (.json)**. Category IDs are mapped automatically by name so all rotation steps and events link cleanly to the destination library.
 
 ---
 

@@ -642,6 +642,177 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 			shutdownOnce.Do(func() { close(shutdownCh) })
 		}()
 	})
+
+	type BackupRotationStep struct {
+		StepOrder       int    `json:"step_order"`
+		CategoryName    string `json:"category_name"`
+		SelectionMode   string `json:"selection_mode"`
+		ArtistRepeatMin int    `json:"artist_repeat_min"`
+		TitleRepeatMin  int    `json:"title_repeat_min"`
+		TrackRepeatMin  int    `json:"track_repeat_min"`
+		CustomSQL       string `json:"custom_sql"`
+	}
+
+	type BackupRotation struct {
+		Name   string               `json:"name"`
+		Active bool                 `json:"active"`
+		Steps  []BackupRotationStep `json:"steps"`
+	}
+
+	type BackupBundle struct {
+		Version       int                `json:"version"`
+		ExportedAt    string             `json:"exported_at"`
+		Config        AppConfig          `json:"config"`
+		Announcements AnnouncementConfig `json:"announcements"`
+		Categories    []string           `json:"categories"`
+		Rotations     []BackupRotation   `json:"rotations"`
+		Events        []ScheduledEvent   `json:"events"`
+	}
+
+	// Export portable settings + rotations + events as a single JSON download
+	mux.HandleFunc("/api/backup/export", func(w http.ResponseWriter, r *http.Request) {
+		bundle := BackupBundle{
+			Version:       1,
+			ExportedAt:    time.Now().Format(time.RFC3339),
+			Config:        loadConfig("config.json"),
+			Announcements: loadAnnouncements("announcements.json"),
+		}
+
+		// Categories
+		if rows, err := db.Query(`SELECT name FROM categories ORDER BY id ASC`); err == nil {
+			for rows.Next() {
+				var name string
+				if rows.Scan(&name) == nil {
+					bundle.Categories = append(bundle.Categories, name)
+				}
+			}
+			rows.Close()
+		}
+
+		// Rotations + Steps (mapping category_id -> category_name for portability)
+		if rotRows, err := db.Query(`SELECT id, name, active FROM rotations ORDER BY id ASC`); err == nil {
+			for rotRows.Next() {
+				var rotID int
+				var rot BackupRotation
+				if rotRows.Scan(&rotID, &rot.Name, &rot.Active) == nil {
+					stepRows, sErr := db.Query(`
+						SELECT rs.step_order, COALESCE(c.name, 'Normal'), rs.selection_mode,
+						       rs.artist_repeat_min, COALESCE(rs.title_repeat_min, 120),
+						       rs.track_repeat_min, COALESCE(rs.custom_sql, '')
+						FROM rotation_steps rs
+						LEFT JOIN categories c ON rs.category_id = c.id
+						WHERE rs.rotation_id = ? ORDER BY rs.step_order ASC`, rotID)
+					if sErr == nil {
+						for stepRows.Next() {
+							var st BackupRotationStep
+							if stepRows.Scan(&st.StepOrder, &st.CategoryName, &st.SelectionMode,
+								&st.ArtistRepeatMin, &st.TitleRepeatMin, &st.TrackRepeatMin, &st.CustomSQL) == nil {
+								rot.Steps = append(rot.Steps, st)
+							}
+						}
+						stepRows.Close()
+					}
+					bundle.Rotations = append(bundle.Rotations, rot)
+				}
+			}
+			rotRows.Close()
+		}
+
+		// Scheduled Events
+		if evRows, err := db.Query(`
+			SELECT name, COALESCE(schedule_type, 'daily'), COALESCE(schedule_value, ''),
+			       COALESCE(action_type, 'script'), COALESCE(action_param, ''), enabled
+			FROM events ORDER BY id ASC`); err == nil {
+			for evRows.Next() {
+				var ev ScheduledEvent
+				if evRows.Scan(&ev.Name, &ev.ScheduleType, &ev.ScheduleValue, &ev.ActionType, &ev.ActionParam, &ev.Enabled) == nil {
+					bundle.Events = append(bundle.Events, ev)
+				}
+			}
+			evRows.Close()
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", `attachment; filename="goradio-backup.json"`)
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(bundle)
+	})
+
+	// Import portable settings + rotations + events from JSON bundle
+	mux.HandleFunc("/api/backup/import", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		var bundle BackupBundle
+		if err := json.NewDecoder(r.Body).Decode(&bundle); err != nil {
+			http.Error(w, "Invalid backup JSON: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+
+		// 1. Restore config.json & announcements.json (preserving local db_path)
+		curCfg := loadConfig("config.json")
+		bundle.Config.DBPath = curCfg.DBPath
+		saveConfig("config.json", bundle.Config)
+		saveAnnouncements("announcements.json", bundle.Announcements)
+
+		// 2. Ensure all categories exist and build Name -> Local ID map
+		catMap := make(map[string]int)
+		for _, catName := range bundle.Categories {
+			catName = strings.TrimSpace(catName)
+			if catName == "" {
+				continue
+			}
+			_, _ = db.Exec(`INSERT OR IGNORE INTO categories (name) VALUES (?)`, catName)
+		}
+		if rows, err := db.Query(`SELECT id, name FROM categories`); err == nil {
+			for rows.Next() {
+				var id int
+				var name string
+				if rows.Scan(&id, &name) == nil {
+					catMap[strings.ToLower(name)] = id
+				}
+			}
+			rows.Close()
+		}
+
+		// 3. Replace rotations & steps cleanly
+		if len(bundle.Rotations) > 0 {
+			_, _ = db.Exec(`DELETE FROM rotation_steps`)
+			_, _ = db.Exec(`DELETE FROM rotations`)
+			for _, rot := range bundle.Rotations {
+				res, err := db.Exec(`INSERT INTO rotations (name, active) VALUES (?, ?)`, rot.Name, rot.Active)
+				if err != nil {
+					continue
+				}
+				rotID, _ := res.LastInsertId()
+				for _, st := range rot.Steps {
+					catID := catMap[strings.ToLower(st.CategoryName)]
+					if catID == 0 {
+						catID = 1 // fallback to Normal
+					}
+					_, _ = db.Exec(`
+						INSERT INTO rotation_steps (rotation_id, step_order, category_id, selection_mode, artist_repeat_min, title_repeat_min, track_repeat_min, custom_sql)
+						VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+						rotID, st.StepOrder, catID, st.SelectionMode, st.ArtistRepeatMin, st.TitleRepeatMin, st.TrackRepeatMin, st.CustomSQL)
+				}
+			}
+		}
+
+		// 4. Replace scheduled events cleanly
+		if len(bundle.Events) > 0 {
+			_, _ = db.Exec(`DELETE FROM events`)
+			for _, ev := range bundle.Events {
+				_, _ = db.Exec(`
+					INSERT INTO events (name, schedule_type, schedule_value, action_type, action_param, trigger_time, script_path, enabled)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+					ev.Name, ev.ScheduleType, ev.ScheduleValue, ev.ActionType, ev.ActionParam, ev.ScheduleValue, ev.ActionParam, ev.Enabled)
+			}
+		}
+
+		w.WriteHeader(http.StatusOK)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

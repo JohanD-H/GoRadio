@@ -442,6 +442,19 @@
     <button class="primary" onclick="saveAnnouncements()">Save Announcements</button>
     <span id="ann-dirty-badge" class="badge" style="display:none; color:#fbbc04; margin-left:8px;">Unsaved changes</span>
   </div>
+
+  <div class="card">
+    <h2>Backup &amp; Transfer Settings</h2>
+    <p style="font-size:0.9rem; color:#b0b3b8; margin-top:0;">
+      Export or import all Station Settings, DJ Announcements, Categories, Rotations, and Scheduled Events in a single portable JSON file.
+    </p>
+    <div class="row-form">
+      <button class="primary" type="button" onclick="window.location.href='/api/backup/export'">Export All Settings (.json)</button>
+      <input id="import-file" type="file" accept=".json" style="display:none;" onchange="importBackup(this)">
+      <button type="button" onclick="document.getElementById('import-file').click()">Import Settings (.json)</button>
+    </div>
+  </div>
+
 </div>
 
 <!-- FILE & FOLDER BROWSER MODAL -->
@@ -476,6 +489,32 @@ const mgrLimit = 100;
 let browserTargetInput = '';
 let browserDirsOnly = false;
 let browserParent = '';
+
+async function importBackup(input) {
+  const file = input.files[0];
+  if (!file) return;
+  if (!confirm('Import settings from "' + file.name + '"? This will overwrite your current settings, rotations, and scheduled events.')) {
+    input.value = '';
+    return;
+  }
+
+  const text = await file.text();
+  const res = await fetch('/api/backup/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: text
+  });
+  input.value = '';
+
+  if (!res.ok) {
+    alert('Import failed: ' + await res.text());
+    return;
+  }
+
+  await loadSettings();
+  await loadAnnouncements();
+  alert('All settings, categories, rotations, and events imported successfully!');
+}
 
 async function shutdownServer() {
   if (!confirm('Stop playback and shut down GoRadio?')) return;
