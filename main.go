@@ -20,6 +20,9 @@
 
     # macOS (Apple Silicon & Intel)
     $env:GOOS="darwin"; $env:GOARCH="arm64"; go build -o goradio-macos-arm64
+    
+    // @{ silence = @{ trim_start = $true; trim_end = $true; threshold_db = -48 } } | ConvertTo-Json -Compress)
+
 
 */
 

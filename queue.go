@@ -54,8 +54,16 @@ func (p *PlayerEngine) Stop() {
 }
 
 func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) {
+	appCfg := loadConfig("config.json")
+	af := buildSilenceFilter(appCfg)
+
 	for _, item := range items {
-		args := []string{"-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", strconv.Itoa(vol), item.FilePath}
+		args := []string{"-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", strconv.Itoa(vol)}
+		if af != "" {
+			args = append(args, "-af", af)
+		}
+		args = append(args, item.FilePath)
+
 		cmd := exec.Command("ffplay", args...)
 		if deviceName != "" {
 			cmd.Env = append(os.Environ(), "SDL_AUDIO_DEVICE_NAME="+deviceName)

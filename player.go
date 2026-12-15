@@ -22,6 +22,25 @@ type RotationStep struct {
 	CustomSQL       string
 }
 
+func buildSilenceFilter(cfg AppConfig) string {
+	if !cfg.TrimStartSilence && !cfg.TrimEndSilence {
+		return ""
+	}
+	thresh := cfg.SilenceThresholdDB
+	if thresh >= 0 {
+		thresh = -50
+	}
+
+	var parts []string
+	if cfg.TrimStartSilence {
+		parts = append(parts, fmt.Sprintf("start_periods=1:start_duration=0.05:start_threshold=%ddB", thresh))
+	}
+	if cfg.TrimEndSilence {
+		parts = append(parts, fmt.Sprintf("stop_periods=1:stop_duration=0.5:stop_threshold=%ddB", thresh))
+	}
+	return "silenceremove=" + strings.Join(parts, ":")
+}
+
 func getActiveRotationSteps(db *sql.DB) ([]RotationStep, error) {
 	rows, err := db.Query(`
 		SELECT rs.category_id, c.name, rs.selection_mode,
@@ -323,6 +342,9 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			engine.mu.Unlock()
 
 			args := []string{"-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", strconv.Itoa(vol)}
+			if af := buildSilenceFilter(appCfg); af != "" {
+				args = append(args, "-af", af)
+			}
 
 			if offset > 0.5 {
 				args = append(args, "-ss", fmt.Sprintf("%.2f", offset))

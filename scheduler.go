@@ -35,6 +35,12 @@ type ScriptSeparationUpdate struct {
 	TrackRepeatMin  *int   `json:"track_repeat_min"`
 }
 
+type ScriptSilenceUpdate struct {
+	TrimStart   *bool `json:"trim_start,omitempty"`
+	TrimEnd     *bool `json:"trim_end,omitempty"`
+	ThresholdDB *int  `json:"threshold_db,omitempty"`
+}
+
 type ScriptResponse struct {
 	Action           string                  `json:"action"`
 	SwitchRotation   string                  `json:"switch_rotation"`
@@ -43,6 +49,7 @@ type ScriptResponse struct {
 	ToggleEvents     []ScriptEventToggle     `json:"toggle_events,omitempty"`
 	Announcements    *bool                   `json:"announcements,omitempty"`
 	UpdateSeparation *ScriptSeparationUpdate `json:"update_separation,omitempty"`
+	Silence          *ScriptSilenceUpdate    `json:"silence,omitempty"`
 }
 
 type ScheduledEvent struct {
@@ -53,6 +60,20 @@ type ScheduledEvent struct {
 	ActionType    string `json:"action_type"`
 	ActionParam   string `json:"action_param"`
 	Enabled       bool   `json:"enabled"`
+}
+
+func applySilenceUpdate(upd ScriptSilenceUpdate) {
+	cfg := loadConfig("config.json")
+	if upd.TrimStart != nil {
+		cfg.TrimStartSilence = *upd.TrimStart
+	}
+	if upd.TrimEnd != nil {
+		cfg.TrimEndSilence = *upd.TrimEnd
+	}
+	if upd.ThresholdDB != nil && *upd.ThresholdDB < 0 {
+		cfg.SilenceThresholdDB = *upd.ThresholdDB
+	}
+	saveConfig("config.json", cfg)
 }
 
 func startEventScheduler(db *sql.DB, engine *PlayerEngine) {
@@ -143,12 +164,42 @@ func isEventDue(now time.Time, schedType, schedVal string) bool {
 		return isLastDay && hhmm == strings.TrimSpace(schedVal)
 
 	case "yearly":
-		// Format: "12-25@00:01" (MM-DD@HH:MM)
+		// Format: "12-25@00:01" (also tolerates "12/25/2026@00:01" if user typed a year)
 		parts := strings.Split(schedVal, "@")
-		if len(parts) != 2 {
+		if len(parts) != 2 || hhmm != strings.TrimSpace(parts[1]) {
 			return false
 		}
-		return now.Format("01-02") == strings.TrimSpace(parts[0]) && hhmm == strings.TrimSpace(parts[1])
+		dt := strings.ReplaceAll(strings.TrimSpace(parts[0]), "/", "-")
+		if len(dt) > 5 {
+			dt = dt[:5] // strip trailing -YYYY
+		}
+		return now.Format("01-02") == dt
+
+	case "nth_weekday":
+		// Format: "12:1:Mon@00:00" -> Month(1-12) : Nth(1-4 or -1 for Last) : Weekday(Sun..Sat) @ HH:MM
+		parts := strings.Split(schedVal, "@")
+		if len(parts) != 2 || hhmm != strings.TrimSpace(parts[1]) {
+			return false
+		}
+		spec := strings.Split(parts[0], ":")
+		if len(spec) != 3 {
+			return false
+		}
+		month, _ := strconv.Atoi(strings.TrimSpace(spec[0]))
+		nth, _ := strconv.Atoi(strings.TrimSpace(spec[1]))
+		dayStr := strings.TrimSpace(spec[2])
+
+		if int(now.Month()) != month || !strings.EqualFold(now.Format("Mon"), dayStr) {
+			return false
+		}
+		if nth == -1 {
+			// Last occurrence of this weekday in the month (adding 7 days enters next month)
+			return now.AddDate(0, 0, 7).Month() != now.Month()
+		}
+		// 1st occurrence is days 1..7, 2nd is 8..14, 3rd is 15..21, 4th is 22..28
+		occurrence := (now.Day()-1)/7 + 1
+		return occurrence == nth
+
 	}
 	return false
 }
@@ -368,6 +419,15 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 			logEventRun(db, ev.Name, "OK", fmt.Sprintf("%s event #%d", stateStr, opts.EventID))
 		}
 
+    case "set_silence":
+        var upd ScriptSilenceUpdate
+        if err := json.Unmarshal([]byte(strings.TrimSpace(ev.ActionParam)), &upd); err != nil {
+            logEventRun(db, ev.Name, "ERROR", "Invalid silence JSON")
+            return
+        }
+        applySilenceUpdate(upd)
+        logEventRun(db, ev.Name, "OK", "Updated silence trimming settings")
+
 	default: // "script"
 		runEventScript(db, engine, ev.Name, ev.ActionParam)
 	}
@@ -448,6 +508,10 @@ func runEventScript(db *sql.DB, engine *PlayerEngine, eventName, scriptPath stri
 	if resp.UpdateSeparation != nil {
 		_ = applySeparationUpdate(db, *resp.UpdateSeparation)
 	}
+    
+    if resp.Silence != nil {
+        applySilenceUpdate(*resp.Silence)
+    }
 
     tracks := resolveEventTracks(db, resp.Tracks)
     

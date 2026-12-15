@@ -189,6 +189,8 @@
         <option value="monthly_first">1st Day of Month</option>
         <option value="monthly_last">Last Day of Month</option>
         <option value="yearly">Yearly (Date + Time)</option>
+        <option value="yearly">Yearly (MM-DD + Time)</option>
+        <option value="nth_weekday">Nth Weekday of Month</option>
       </select>
       <span id="sched-days-wrap" style="display:none;">
         <label><input type="checkbox" class="ev-day" value="Sun">Sun</label>
@@ -200,6 +202,33 @@
         <label><input type="checkbox" class="ev-day" value="Sat">Sat</label>
       </span>
       <input id="ev-sched-date" type="text" style="display:none; width:85px;" placeholder="MM-DD (12-25)">
+            <span id="sched-nth-wrap" style="display:none;">
+        <select id="ev-nth-num">
+          <option value="1">1st</option>
+          <option value="2">2nd</option>
+          <option value="3">3rd</option>
+          <option value="4">4th</option>
+          <option value="-1">Last</option>
+        </select>
+        <select id="ev-nth-day">
+          <option value="Sun">Sunday</option>
+          <option value="Mon">Monday</option>
+          <option value="Tue">Tuesday</option>
+          <option value="Wed">Wednesday</option>
+          <option value="Thu">Thursday</option>
+          <option value="Fri">Friday</option>
+          <option value="Sat">Saturday</option>
+        </select>
+        <span>of</span>
+        <select id="ev-nth-month">
+          <option value="1">January</option><option value="2">February</option>
+          <option value="3">March</option><option value="4">April</option>
+          <option value="5">May</option><option value="6">June</option>
+          <option value="7">July</option><option value="8">August</option>
+          <option value="9">September</option><option value="10">October</option>
+          <option value="11">November</option><option value="12">December</option>
+        </select>
+      </span>
       <input id="ev-sched-val" type="text" style="width:110px;" placeholder="HH:MM (14:30)">
     </div>
 
@@ -211,6 +240,7 @@
         <option value="scan_folder">Scan Music Folder</option>
         <option value="script">Run External Script</option>
         <option value="set_separation">Set Rotation Separation</option>
+        <option value="set_silence">Set Silence Trimming</option>
         <option value="set_volume">Set Volume (0-100%)</option>
         <option value="skip_track">Skip Current Track</option>
         <option value="switch_rotation">Switch Active Rotation</option>
@@ -236,6 +266,11 @@
         <label>Art(m):</label><input id="ev-sep-art" type="number" style="width:55px;" placeholder="-">
         <label>Title(m):</label><input id="ev-sep-tit" type="number" style="width:55px;" placeholder="-">
         <label>Track(m):</label><input id="ev-sep-trk" type="number" style="width:55px;" placeholder="-">
+      </span>
+      <span id="ev-silence-box" style="display:none; gap:8px; align-items:center;">
+        <label><input id="ev-sil-start" type="checkbox"> Start Silence</label>
+        <label><input id="ev-sil-end" type="checkbox"> End Silence</label>
+        <label>dB:</label><input id="ev-sil-db" type="number" min="-80" max="-10" value="-50" style="width:60px;">
       </span>
       <label><input id="ev-enabled" type="checkbox" checked> Enabled</label>
       <button id="btn-save-ev" class="primary" onclick="saveEvent()">Add Event</button>
@@ -338,6 +373,12 @@
       <input id="cfg-port" type="number" style="width:80px;">
       <label><input id="cfg-autoplay" type="checkbox"> Auto-Play on Launch</label>
       <label><input id="cfg-split-artists" type="checkbox"> Split Multi-Artist Tags</label>
+      <div class="row-form">
+        <label><input id="cfg-trim-start" type="checkbox"> Skip Start Silence</label>
+        <label><input id="cfg-trim-end" type="checkbox"> Skip End Silence</label>
+        <label title="Audio quieter than this dB level is treated as silence (default: -50 dB)">Silence Threshold (dB):</label>
+        <input id="cfg-trim-db" type="number" min="-80" max="-10" value="-50" style="width:65px;">
+      </div>
     </div>
     <div class="row-form">
       <label>SayTime Folder:</label>
@@ -765,6 +806,9 @@ async function updateEventFormUI() {
   const pToggleState = document.getElementById('ev-toggle-state');
   const pSepBox = document.getElementById('ev-sep-box');
 
+  document.getElementById('sched-nth-wrap').style.display = (st === 'nth_weekday') ? 'inline-block' : 'none';
+  document.getElementById('ev-silence-box').style.display = (at === 'set_silence') ? 'inline-flex' : 'none';
+
   pText.style.display = 'none';
   pBtn.style.display = 'none';
   pSel.style.display = 'none';
@@ -880,6 +924,18 @@ async function editEvent(idx) {
     const [dt, tm] = e.schedule_value.split('@');
     document.getElementById('ev-sched-date').value = dt;
     document.getElementById('ev-sched-val').value = tm;
+  } else if (e.schedule_type === 'nth_weekday' && e.schedule_value.includes('@')) {
+    const [spec, tm] = e.schedule_value.split('@');
+    const [m, n, d] = spec.split(':');
+    document.getElementById('ev-nth-month').value = m;
+    document.getElementById('ev-nth-num').value = n;
+    document.getElementById('ev-nth-day').value = d;
+    document.getElementById('ev-sched-val').value = tm;
+  } else if (e.action_type === 'set_silence' && e.action_param.startsWith('{')) {
+    const parsed = JSON.parse(e.action_param);
+    document.getElementById('ev-sil-start').checked = !!parsed.trim_start;
+    document.getElementById('ev-sil-end').checked = !!parsed.trim_end;
+    document.getElementById('ev-sil-db').value = parsed.threshold_db ?? -50;
   } else {
     document.getElementById('ev-sched-val').value = e.schedule_value;
   }
@@ -937,6 +993,11 @@ async function saveEvent() {
   } else if (st === 'yearly') {
     const dt = document.getElementById('ev-sched-date').value.trim();
     schedVal = `${dt}@${schedVal}`;
+  } else if (st === 'nth_weekday') {
+    const m = document.getElementById('ev-nth-month').value;
+    const n = document.getElementById('ev-nth-num').value;
+    const d = document.getElementById('ev-nth-day').value;
+    schedVal = `${m}:${n}:${d}@${schedVal}`;
   }
 
   const at = document.getElementById('ev-action-type').value;
@@ -974,6 +1035,12 @@ async function saveEvent() {
       dir: document.getElementById('ev-param-text').value.trim(),
       duck_vol: 25
     });
+  } else if (at === 'set_silence') {
+    actionParam = JSON.stringify({
+      trim_start: document.getElementById('ev-sil-start').checked,
+      trim_end: document.getElementById('ev-sil-end').checked,
+    threshold_db: parseInt(document.getElementById('ev-sil-db').value) || -50
+  });
   } else {
     actionParam = document.getElementById('ev-param-text').value.trim();
   }
@@ -1264,6 +1331,9 @@ async function loadSettings() {
   document.getElementById('cfg-saytime').value = cfg.say_time_dir || './SayTime';
   document.getElementById('cfg-tts-bin').value = cfg.tts_bin || '';
   document.getElementById('cfg-tts-args').value = cfg.tts_args || '';
+  document.getElementById('cfg-trim-start').checked = !!cfg.trim_start_silence;
+  document.getElementById('cfg-trim-end').checked = !!cfg.trim_end_silence;
+  document.getElementById('cfg-trim-db').value = cfg.silence_threshold_db || -50;
   await refreshTTSVoices(cfg.tts_voice || '');
   document.getElementById('cfg-dirty-badge').style.display = 'none';
 }
@@ -1279,6 +1349,9 @@ async function saveSettings() {
   cfg.tts_bin = document.getElementById('cfg-tts-bin').value.trim();
   cfg.tts_args = document.getElementById('cfg-tts-args').value.trim();
   cfg.tts_voice = document.getElementById('cfg-tts-voice').value;
+  cfg.trim_start_silence = document.getElementById('cfg-trim-start').checked;
+  cfg.trim_end_silence = document.getElementById('cfg-trim-end').checked;
+  cfg.silence_threshold_db = parseInt(document.getElementById('cfg-trim-db').value) || -5
   await post('/api/config', cfg);
   document.getElementById('cfg-dirty-badge').style.display = 'none';
   alert('Station settings saved to config.json');

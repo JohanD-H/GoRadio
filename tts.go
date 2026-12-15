@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+    "regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -113,18 +114,33 @@ func formatRecentTracks(items []QueueItem) string {
 	return strings.Join(parts[:len(parts)-1], ", ") + ", and " + parts[len(parts)-1]
 }
 
-func expandTokens(tpl string, current QueueItem, recent []QueueItem) string {
+var unknownTokenRe = regexp.MustCompile(`%[a-zA-Z0-9_]+%`)
+
+func expandTokens(tpl string, current QueueItem, recent []QueueItem) (string, error) {
 	recentStr := formatRecentTracks(recent)
 	if recentStr == "" {
 		recentStr = fmt.Sprintf("%s with %s", current.Artist, current.Title)
 	}
 	r := strings.NewReplacer(
 		"%artist%", current.Artist,
+		"%Artist%", current.Artist,
+		"%ARTIST%", current.Artist,
 		"%title%", current.Title,
+		"%Title%", current.Title,
+		"%TITLE%", current.Title,
+		"%track%", current.Title,
+		"%Track%", current.Title,
 		"%category%", current.Category,
+		"%Category%", current.Category,
 		"%recent_tracks%", recentStr,
+		"%Recent_Tracks%", recentStr,
 	)
-	return r.Replace(tpl)
+	out := r.Replace(tpl)
+
+	if bad := unknownTokenRe.FindString(out); bad != "" {
+		return "", fmt.Errorf("unknown token %q in template %q", bad, tpl)
+	}
+	return out, nil
 }
 
 // BuildPreAnnouncement returns synthesized WAV path + playback mode if due, or "" if not due
@@ -150,7 +166,11 @@ func (a *Announcer) BuildPreAnnouncement(track QueueItem, appCfg AppConfig) (wav
 		return "", "", 0
 	}
 
-	text := expandTokens(tpl, track, nil)
+	text, err := expandTokens(tpl, track, nil)
+	if err != nil {
+		fmt.Printf("[TTS Skipped] %v\n", err)
+		return "", "", 0
+	}
 	outWav := filepath.Join(os.TempDir(), "goradio_tts_pre.wav")
 	if err := synthesizeSpeech(text, outWav, appCfg); err != nil {
 		fmt.Printf("[TTS Pre Error] %v\n", err)
@@ -194,7 +214,11 @@ func (a *Announcer) BuildPostAnnouncement(track QueueItem, appCfg AppConfig) str
 		return ""
 	}
 
-	text := expandTokens(tpl, track, snapshot)
+	text, err := expandTokens(tpl, track, nil)
+	if err != nil {
+		fmt.Printf("[TTS Skipped] %v\n", err)
+		return ""
+	}
 	outWav := filepath.Join(os.TempDir(), "goradio_tts_post.wav")
 	if err := synthesizeSpeech(text, outWav, appCfg); err != nil {
 		fmt.Printf("[TTS Post Error] %v\n", err)
