@@ -17,6 +17,6 @@ bin
 *.tar
 *.zip
 *.db
+*.wav
 Thumbs.db
 radio.*
-go.sum
