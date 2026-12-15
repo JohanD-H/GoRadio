@@ -12,6 +12,7 @@ SQL
 *.exe
 *.csv
 *.json
+!*.example.json
 *.odt
 *.old
 *.onnx

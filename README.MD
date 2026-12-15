@@ -1,0 +1,142 @@
+# GoRadio Automation
+
+A lightweight, cross-platform radio broadcast automation system written in Go—inspired by RadioDJ. GoRadio compiles into a single standalone executable with an embedded web interface, SQLite database, flexible rotation engine, scheduled events, time announcements, and text-to-speech (TTS) DJ voiceovers.
+
+---
+
+## Features
+
+- **Single-Binary Architecture:** Uses Go's `//go:embed` to bundle the entire 6-tab Web UI inside the executable and `modernc.org/sqlite` (pure Go, no CGO required) for zero-dependency deployment on Windows, Linux, and macOS.
+- **Intelligent Rotation & Separation Engine:**
+  - Supports `Least Recently Played`, `Least Played`, `Random`, and **Custom SQL** selection rules.
+  - Configurable separation timers (`Minutes`, `Hours`, `Days`, `Weeks`) for **Artist** (including optional multi-artist tag splitting), **Song Title** (prevents covers/remixes from clustering), and **Exact Track (Artist + Title)**.
+  - Multi-tier fallback ladder prevents dead air even if strict separation timers block every candidate.
+- **Audio Playback & Silence Trimming (`ffplay`):**
+  - Routes audio to any OS sound card or Virtual Audio Cable (`SDL_AUDIO_DEVICE_NAME`).
+  - Live volume control (`0–100%`) persisted across restarts, seamless mid-track Pause/Resume, and visual end-of-track countdown warnings (progress bar and remaining time turn red in the final 10% / 15 seconds).
+  - Optional real-time **Start Silence** and **End Silence** trimming (`silenceremove`) with adjustable dB threshold.
+- **Flexible Event Scheduler:**
+  - Supports `Every X Minutes`, `Hourly`, `Daily`, `Weekly` (multi-day), `1st Day of Month`, `Last Day of Month`, `Yearly (MM-DD)`, and `Nth Weekday of Month` (e.g., 1st Sunday of December).
+  - **Built-in Actions:** `Say Current Time` (`Overlay`, `Pause & Resume`, or `Queue` modes), `Play Track from Category`, `Switch Active Rotation`, `Enable / Disable Event`, `Enable / Disable Announcements`, `Set Rotation Separation`, `Set Silence Trimming`, `Scan Music Folder`, `Clean Missing Tracks`, `Set Volume`, and `Skip Current Track`.
+  - **External Script Hooks:** Runs PowerShell (`.ps1`), Batch (`.bat`), or Bash (`.sh`) scripts and parses JSON responses to queue tracks, switch rotations, toggle events/announcements, or update separation rules.
+- **Text-to-Speech (TTS) DJ Announcements (`announcements.json`):**
+  - Independent `Pre` and `Post` announcement intervals (e.g., pre-announce every 3rd song, back-announce every 5th song with a full list of `%recent_tracks%`).
+  - Supports `Random` or `Sequential` template rotation and `Overlay` (auto-ducking music volume) or `Separate` playback styles.
+  - Works out of the box with built-in OS speech engines (Windows SAPI5 / RHVoice, Linux `RHVoice-test` / `espeak-ng`, macOS `say`) or any custom CLI tool such as Balabolka (`balcon.exe`).
+
+---
+
+## Prerequisites
+
+- **Go 1.21+** (only required to build from source)
+- **FFmpeg / FFplay (`ffplay` & `ffprobe`)** installed and available on your system `PATH`
+
+---
+
+## Quick Start
+
+### 1. Build the Executable
+
+```bash
+# Linux / macOS
+go build -o goradio .
+
+# Windows
+go build -o goradio.exe .
+```
+
+### 2. Scan Your Music Library
+
+You can scan folders directly from the **Tracks** tab in the Web UI (using the built-in folder browser), or via the command line:
+
+```bash
+./goradio -scan "/path/to/Music" -category "Normal"
+```
+
+- Omit `-category` to auto-assign categories based on immediate subfolder names.
+- Add `-clean` to remove database entries for files that no longer exist on disk.
+
+### 3. Start On-Air Playback & Web UI
+
+```bash
+./goradio -play
+```
+
+Open your browser to **`http://localhost:8080`** (or the port configured in `config.json`).
+
+---
+
+## Command-Line Flags
+
+| Flag | Description |
+| :--- | :--- |
+| `-play` | Start the audio playback loop, event scheduler, and Web UI |
+| `-scan <dir>` | Scan `<dir>` for audio files (`.mp3`, `.flac`, `.wav`, `.ogg`, `.m4a`) and exit |
+| `-category <name>` | Assign scanned tracks to `<name>` (optional; defaults to subfolder name) |
+| `-clean` | Remove missing/deleted files from `radio.db` before scanning |
+| `-devices` | List available audio output device names for `config.json` and exit |
+| `-delete` | Reset `radio.db` before running |
+
+---
+
+## Configuration Files
+
+GoRadio automatically generates its configuration files on first launch, and all settings can also be edited directly from the **Settings** tab in the Web UI:
+
+- **`config.json`**: Stores database path, audio output device, web port, auto-play behavior, multi-artist repeat splitting, master volume, `SayTime` folder path, TTS executable/arguments/voice, and silence trimming thresholds.
+- **`announcements.json`**: Stores DJ voice announcement templates, `Pre`/`Post` frequencies, category filters, and ducking volume.
+
+### Supported Announcement Tokens
+
+- `%artist%` — Current track artist
+- `%title%` (or `%track%`) — Current track title
+- `%category%` — Current track category
+- `%recent_tracks%` — Comma-separated list of the last *N* tracks played (for multi-song post-announcements)
+
+---
+
+## Time Announcement (`SayTime`) Naming Convention
+
+Place your hourly and minute audio files in `./SayTime` (or configure a custom folder in **Settings**):
+
+- **On the hour (`MM == 00`):** `HRS00_O.mp3` through `HRS23_O.mp3`
+- **Off the hour (`MM == 01..59`):** Plays `HRS00.mp3`–`HRS23.mp3` followed by `MIN01.mp3`–`MIN59.mp3`
+
+---
+
+## External Event Script JSON Contract
+
+When a scheduled event executes an external PowerShell or Bash script, any JSON printed to `stdout` can control GoRadio dynamically:
+
+```json
+{
+  "switch_rotation": "Daytime",
+  "announcements": true,
+  "toggle_events": [
+    { "name": "Hourly say time", "enabled": true }
+  ],
+  "update_separation": {
+    "rotation_name": "Daytime",
+    "category_name": "Normal",
+    "artist_repeat_min": 60,
+    "title_repeat_min": 120,
+    "track_repeat_min": 1440
+  },
+  "silence": {
+    "trim_start": true,
+    "trim_end": true,
+    "threshold_db": -50
+  },
+  "action": "top",
+  "tracks": [
+    { "category": "Jingles" }
+  ]
+}
+```
+
+---
+
+## Graceful Shutdown
+
+- **Terminal:** Press `Ctrl+C` to immediately stop `ffplay`, checkpoint SQLite WAL journals, and exit cleanly.
+- **Web UI:** Click **Shutdown Server** in the **Settings** tab.

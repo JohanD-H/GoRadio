@@ -1,0 +1,22 @@
+{
+  "enabled": false,
+  "selection_mode": "random",
+  "playback_mode": "overlay",
+  "duck_volume": 25,
+  "categories": [
+    "Normal",
+    "Christmas"
+  ],
+  "pre_every_n": 3,
+  "post_every_n": 5,
+  "post_list_all": true,
+  "pre": [
+    "Now playing: %artist%, %title%.",
+    "Up next: %title%, by %artist%.",
+    "You're listening to: %title%, by %artist%."
+  ],
+  "post": [
+    "That was %recent_tracks%.",
+    "You just heard %recent_tracks%."
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "db_path": "radio.db",
+  "audio_device": "",
+  "web_port": 8080,
+  "auto_play": true,
+  "split_multi_artists": true,
+  "volume": 100,
+  "say_time_dir": "./SayTime",
+  "tts_voice": "",
+  "tts_bin": "",
+  "tts_args": "-n \"%voice%\" -t \"%text%\" -w \"%out%\"",
+  "trim_start_silence": false,
+  "trim_end_silence": false,
+  "silence_threshold_db": -50
+}
