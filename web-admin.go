@@ -689,33 +689,46 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 			rows.Close()
 		}
 
-		// Rotations + Steps (mapping category_id -> category_name for portability)
+		// Rotations + Steps (close rotRows BEFORE querying steps so MaxOpenConns(1) never deadlocks)
+		var baseRots []struct {
+			ID     int
+			Name   string
+			Active bool
+		}
 		if rotRows, err := db.Query(`SELECT id, name, active FROM rotations ORDER BY id ASC`); err == nil {
 			for rotRows.Next() {
-				var rotID int
-				var rot BackupRotation
-				if rotRows.Scan(&rotID, &rot.Name, &rot.Active) == nil {
-					stepRows, sErr := db.Query(`
-						SELECT rs.step_order, COALESCE(c.name, 'Normal'), rs.selection_mode,
-						       rs.artist_repeat_min, COALESCE(rs.title_repeat_min, 120),
-						       rs.track_repeat_min, COALESCE(rs.custom_sql, '')
-						FROM rotation_steps rs
-						LEFT JOIN categories c ON rs.category_id = c.id
-						WHERE rs.rotation_id = ? ORDER BY rs.step_order ASC`, rotID)
-					if sErr == nil {
-						for stepRows.Next() {
-							var st BackupRotationStep
-							if stepRows.Scan(&st.StepOrder, &st.CategoryName, &st.SelectionMode,
-								&st.ArtistRepeatMin, &st.TitleRepeatMin, &st.TrackRepeatMin, &st.CustomSQL) == nil {
-								rot.Steps = append(rot.Steps, st)
-							}
-						}
-						stepRows.Close()
-					}
-					bundle.Rotations = append(bundle.Rotations, rot)
+				var r struct {
+					ID     int
+					Name   string
+					Active bool
+				}
+				if rotRows.Scan(&r.ID, &r.Name, &r.Active) == nil {
+					baseRots = append(baseRots, r)
 				}
 			}
 			rotRows.Close()
+		}
+
+		for _, r := range baseRots {
+			rot := BackupRotation{Name: r.Name, Active: r.Active}
+			stepRows, sErr := db.Query(`
+				SELECT rs.step_order, COALESCE(c.name, 'Normal'), rs.selection_mode,
+				       rs.artist_repeat_min, COALESCE(rs.title_repeat_min, 120),
+				       rs.track_repeat_min, COALESCE(rs.custom_sql, '')
+				FROM rotation_steps rs
+				LEFT JOIN categories c ON rs.category_id = c.id
+				WHERE rs.rotation_id = ? ORDER BY rs.step_order ASC`, r.ID)
+			if sErr == nil {
+				for stepRows.Next() {
+					var st BackupRotationStep
+					if stepRows.Scan(&st.StepOrder, &st.CategoryName, &st.SelectionMode,
+						&st.ArtistRepeatMin, &st.TitleRepeatMin, &st.TrackRepeatMin, &st.CustomSQL) == nil {
+						rot.Steps = append(rot.Steps, st)
+					}
+				}
+				stepRows.Close()
+			}
+			bundle.Rotations = append(bundle.Rotations, rot)
 		}
 
 		// Scheduled Events
