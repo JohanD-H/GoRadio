@@ -26,7 +26,7 @@ func getActiveRotationSteps(db *sql.DB) ([]RotationStep, error) {
 	rows, err := db.Query(`
 		SELECT rs.category_id, c.name, rs.selection_mode,
 		       rs.artist_repeat_min, COALESCE(rs.title_repeat_min, 120), rs.track_repeat_min,
-               COALESCE(rs.custom_sql, ''), rs.CustomSQL
+		       COALESCE(rs.custom_sql, '')
 		FROM rotation_steps rs
 		JOIN rotations r ON rs.rotation_id = r.id
 		JOIN categories c ON rs.category_id = c.id
@@ -34,6 +34,7 @@ func getActiveRotationSteps(db *sql.DB) ([]RotationStep, error) {
 		ORDER BY rs.step_order ASC
 	`)
 	if err != nil {
+		fmt.Printf("[Rotation Query Error] %v\n", err)
 		return nil, err
 	}
 	defer rows.Close()
@@ -41,9 +42,11 @@ func getActiveRotationSteps(db *sql.DB) ([]RotationStep, error) {
 	var steps []RotationStep
 	for rows.Next() {
 		var s RotationStep
-		if err := rows.Scan(&s.CategoryID, &s.CategoryName, &s.SelectionMode, &s.ArtistRepeatMin, &s.TitleRepeatMin, &s.TrackRepeatMin); err == nil {
-			steps = append(steps, s)
+		if err := rows.Scan(&s.CategoryID, &s.CategoryName, &s.SelectionMode, &s.ArtistRepeatMin, &s.TitleRepeatMin, &s.TrackRepeatMin, &s.CustomSQL); err != nil {
+			fmt.Printf("[Rotation Scan Error] %v\n", err)
+			continue
 		}
+		steps = append(steps, s)
 	}
 	return steps, nil
 }

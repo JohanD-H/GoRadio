@@ -22,10 +22,10 @@ X - Library Search & Play Next - X in the search bar to clear the field!
 X - Add custom rotation, i.e. so user can create a custom SQL statement.
 X - Ctrl-C handler, Shutdown/Restart from Web UI
 
+Allow Artist seperation, Title Seperation and Track Seperation to be changed in scripts and events for a rotation.
 History amount selectable, 25, 50, 75, custom?
 Selectable Recent Event Execution Log date/time, days, hours, minutes?
-Default rules on first time use.
 Shown log in WebUI, should allow filtering?
+Default rules on first time use.
 Run as a background service
-Allow Artist seperation, Title Seperation and Track Seperation to be changed in scripts and events for a rotation.
 README.MD
