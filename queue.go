@@ -1,6 +1,7 @@
 package main
 
 import (
+    "fmt"
 	"os"
 	"os/exec"
 	"strconv"
@@ -55,12 +56,15 @@ func (p *PlayerEngine) Stop() {
 
 func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) {
 	appCfg := loadConfig("config.json")
-	af := buildSilenceFilter(appCfg)
+	thresh := appCfg.SilenceThresholdDB
+	if thresh >= 0 {
+		thresh = -50
+	}
 
 	for _, item := range items {
 		args := []string{"-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", strconv.Itoa(vol)}
-		if af != "" {
-			args = append(args, "-af", af)
+		if appCfg.TrimStartSilence {
+			args = append(args, "-af", fmt.Sprintf("silenceremove=start_periods=1:start_duration=0.05:start_threshold=%ddB", thresh))
 		}
 		args = append(args, item.FilePath)
 

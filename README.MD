@@ -148,6 +148,64 @@ When a scheduled event executes an external PowerShell or Bash script, any JSON 
 
 ---
 
+## Running as a Background Service
+
+### Windows (Option A: Task Scheduler — Recommended for Audio & SAPI5 Voices)
+
+Because Windows isolates Session 0 services from desktop sound cards and certain 32-bit SAPI5 voices, running GoRadio under your user account at logon via Task Scheduler gives the best audio and TTS compatibility without leaving a console window visible:
+
+1. Open **Task Scheduler** -> **Create Task...**
+2. **General tab:** Name it `GoRadio`, select **Run only when user is logged on**, and check **Hidden**.
+3. **Triggers tab:** Click **New...** -> **Begin the task: At log on**.
+4. **Actions tab:** Click **New...** -> **Action: Start a program**:
+   - **Program/script:** `C:\Path\To\GoRadio\goradio.exe`
+   - **Add arguments:** `-play`
+   - **Start in:** `C:\Path\To\GoRadio` *(Important: ensures `config.json`, `radio.db`, and `SayTime` load from the correct folder)*
+5. **Settings tab:** Uncheck **Stop the task if it runs longer than 3 days** and check **If the task fails, restart every 1 minute**.
+
+### Windows (Option B: NSSM Windows Service)
+
+If using a virtual audio driver (like VB-Cable) that works in Session 0:
+
+```powershell
+nssm install GoRadio "C:\Path\To\GoRadio\goradio.exe" "-play"
+nssm set GoRadio AppDirectory "C:\Path\To\GoRadio"
+nssm start GoRadio
+```
+
+### Linux (`systemd`)
+
+Create `/etc/systemd/system/goradio.service` (replace `youruser` and `/opt/goradio` with your actual user and directory):
+
+```ini
+[Unit]
+Description=GoRadio Broadcast Automation
+After=network.target sound.target
+
+[Service]
+Type=simple
+User=youruser
+WorkingDirectory=/opt/goradio
+ExecStart=/opt/goradio/goradio -play
+Restart=always
+RestartSec=3
+KillSignal=SIGINT
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Enable and start the service:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now goradio
+```
+
+*(Using `KillSignal=SIGINT` ensures `sudo systemctl stop goradio` triggers GoRadio's graceful shutdown handler to stop `ffplay` and checkpoint SQLite cleanly.)*
+
+---
+
 ## Graceful Shutdown
 
 - **Terminal:** Press `Ctrl+C` to immediately stop `ffplay`, checkpoint SQLite WAL journals, and exit cleanly.

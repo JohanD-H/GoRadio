@@ -26,7 +26,8 @@ X - Enable/Disable song announcements
 X - Added event option for Every nth weekday, allow to not specify year, so mm/dd happens yearly automatically.
 X - Added Skip beginning and/or end silence in audio files setting. Can also be controlled via events/scripts. 
 X - Settings export/import option
+X - Fixed running multiple event at the same time caused errrors
+X - Running in background is documented in the README.MD
 
 History amount selectable, 25, 50, 75, custom?
 Selectable Recent Event Execution Log date/time, days, hours, minutes?
-Run as a background service

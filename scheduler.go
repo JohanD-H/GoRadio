@@ -92,7 +92,7 @@ func startEventScheduler(db *sql.DB, engine *PlayerEngine) {
 		rows, err := db.Query(`
 			SELECT id, name, COALESCE(schedule_type, 'daily'), COALESCE(schedule_value, ''),
 			       COALESCE(action_type, 'script'), COALESCE(action_param, ''), enabled
-			FROM events WHERE enabled = 1
+			FROM events WHERE enabled = 1 ORDER BY id ASC
 		`)
 		if err != nil {
 			continue
@@ -108,6 +108,17 @@ func startEventScheduler(db *sql.DB, engine *PlayerEngine) {
 			}
 		}
 		rows.Close()
+
+		if len(dueEvents) > 0 {
+			go func(events []ScheduledEvent) {
+				for i, ev := range events {
+					if i > 0 {
+						time.Sleep(1 * time.Second)
+					}
+					executeEvent(db, engine, ev)
+				}
+			}(dueEvents)
+		}
 
 		for _, ev := range dueEvents {
 			go executeEvent(db, engine, ev)

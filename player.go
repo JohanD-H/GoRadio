@@ -342,8 +342,10 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			engine.mu.Unlock()
 
 			args := []string{"-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", strconv.Itoa(vol)}
-			if af := buildSilenceFilter(appCfg); af != "" {
-				args = append(args, "-af", af)
+			if next.TrackID > 0 {
+				if af := buildSilenceFilter(appCfg); af != "" {
+					args = append(args, "-af", af)
+				}
 			}
 
 			if offset > 0.5 {
