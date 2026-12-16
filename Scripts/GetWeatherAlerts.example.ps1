@@ -86,21 +86,20 @@ try {
     $fullScript = $fullScript -replace '\bwind\b', 'winned'
 
     # 4. Synthesize speech into a unique timestamped WAV
-    $tempTxt = "$env:TEMP\goradio_alert.txt"
-    [System.IO.File]::WriteAllText($tempTxt, $fullScript, [System.Text.Encoding]::UTF8)
-
     Get-ChildItem -Path $env:TEMP -Filter "goradio_alert_*.wav" -ErrorAction SilentlyContinue |
         Where-Object { $_.LastWriteTime -lt (Get-Date).AddMinutes(-30) } |
         Remove-Item -Force -ErrorAction SilentlyContinue
 
     $stamp = (Get-Date).ToString("yyyyMMdd_HHmmss_fff")
+    $tempTxt = "$env:TEMP\goradio_alert_$stamp.txt"
     $runWav = "$env:TEMP\goradio_alert_$stamp.wav"
+    [System.IO.File]::WriteAllText($tempTxt, $fullScript, [System.Text.Encoding]::UTF8)
 
     if (Test-Path $BalconPath) {
         $proc = Start-Process -FilePath $BalconPath -ArgumentList @("-n", $Voice, "-f", $tempTxt, "-w", $runWav) -NoNewWindow -PassThru
-        if (-not $proc.WaitForExit(15000)) {
+        if (-not $proc.WaitForExit(30000)) {
             $proc.Kill()
-            throw "balcon.exe timed out after 15 seconds"
+            throw "balcon.exe timed out after 30 seconds"
         }
     } else {
         Add-Type -AssemblyName System.Speech
@@ -110,6 +109,7 @@ try {
         $synth.Speak($fullScript)
         $synth.Dispose()
     }
+    Remove-Item $tempTxt -Force -ErrorAction SilentlyContinue
 
     # 5. Queue Jingle -> Urgent Weather Alert at the top of GoRadio
     $result = @{

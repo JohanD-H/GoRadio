@@ -113,7 +113,7 @@ func startEventScheduler(db *sql.DB, engine *PlayerEngine) {
 			go func(events []ScheduledEvent) {
 				for i, ev := range events {
 					if i > 0 {
-						time.Sleep(1 * time.Second)
+						time.Sleep(3 * time.Second)
 					}
 					executeEvent(db, engine, ev)
 				}
@@ -457,8 +457,8 @@ func runEventScript(db *sql.DB, engine *PlayerEngine, eventName, scriptPath stri
 	// Serialize live NowPlayingState to pass to script's stdin
 	stateBytes, _ := json.Marshal(engine.GetState())
 
-    ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-    defer cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
 
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" && strings.HasSuffix(strings.ToLower(scriptPath), ".ps1") {
@@ -467,18 +467,26 @@ func runEventScript(db *sql.DB, engine *PlayerEngine, eventName, scriptPath stri
 		cmd = exec.CommandContext(ctx, scriptPath)
 	}
 
-	var stderrBuf bytes.Buffer
+	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd.Stdin = bytes.NewReader(stateBytes)
+	cmd.Stdout = &stdoutBuf
 	cmd.Stderr = &stderrBuf
 
-	out, err := cmd.Output()
+	err := cmd.Run()
 	if err != nil {
-        logEventRun(db, eventName, "ERROR", strings.TrimSpace(stderrBuf.String()))
-		fmt.Printf("Event '%s' script error: %v | stderr: %s\n", eventName, err, strings.TrimSpace(stderrBuf.String()))
+		errMsg := strings.TrimSpace(stderrBuf.String())
+		if errMsg == "" {
+			errMsg = strings.TrimSpace(stdoutBuf.String())
+		}
+		if errMsg == "" {
+			errMsg = err.Error()
+		}
+		logEventRun(db, eventName, "ERROR", errMsg)
+		fmt.Printf("Event '%s' script error: %v | output: %s\n", eventName, err, errMsg)
 		return
 	}
 
-	trimmed := bytes.TrimSpace(out)
+	trimmed := bytes.TrimSpace(stdoutBuf.Bytes())
 	if len(trimmed) == 0 {
         logEventRun(db, eventName, "SKIPPED", "Script returned empty output")
 		return // Script chose to do nothing (e.g. remaining_sec >= 900)

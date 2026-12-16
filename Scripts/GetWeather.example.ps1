@@ -94,19 +94,19 @@ try {
 
         # Temperature & Sky Condition
         $tempF = [math]::Round(($obs.temperature.value * 9 / 5) + 32)
-        $desc = if ($obs.textDescription) { " with $($obs.textDescription.ToLower())" } else { "" }
+        $desc = if ($obs.textDescription) { ", current condition is: $($obs.textDescription.ToLower())." } else { "" }
         $currentParts += "Currently, the weather observed at $stationName$whenText is $tempF degrees$desc."
 
         # Feels-Like: Wind Chill or Heat Index (only populated by NWS when applicable)
         if ($null -ne $obs.windChill.value) {
             $wcF = [math]::Round(($obs.windChill.value * 9 / 5) + 32)
             if ($wcF -ne $tempF) {
-                $currentParts += "With the winned chill, it feels like $wcF degrees."
+                $currentParts += "Winned chill, it feels like $wcF degrees."
             }
         } elseif ($null -ne $obs.heatIndex.value) {
             $hiF = [math]::Round(($obs.heatIndex.value * 9 / 5) + 32)
             if ($hiF -ne $tempF) {
-                $currentParts += "With the heat index, it feels like $hiF degrees."
+                $currentParts += "Heat index, it feels like $hiF degrees."
             }
         }
 
@@ -165,7 +165,7 @@ try {
     $fcData = Invoke-NWS $forecastUrl
     $periods = $fcData.properties.periods | Select-Object -First 4
 
-    $forecastParts = @("Here is your local two day forecast.")
+    $forecastParts = @("Two day forecast:")
     foreach ($p in $periods) {
         $cleanDetail = ($p.detailedForecast -replace '\r?\n', ' ') -replace '\bmph\b', 'miles per hour'
         $forecastParts += "$($p.name): $cleanDetail"
@@ -179,7 +179,9 @@ try {
     $fullScript = $fullScript -replace '\bwind\b', 'winned'
 
     # 4. Synthesize speech via temp text file into a unique timestamped WAV (never collides with active ffplay)
-    $tempTxt = "$env:TEMP\goradio_weather.txt"
+    $stamp = (Get-Date).ToString("yyyyMMdd_HHmmss_fff")
+    $tempTxt = "$env:TEMP\goradio_weather_$stamp.txt"
+    $runWav = "$env:TEMP\goradio_weather_$stamp.wav"
     [System.IO.File]::WriteAllText($tempTxt, $fullScript, [System.Text.Encoding]::UTF8)
 
     # Clean up old weather WAVs older than 30 minutes
@@ -192,9 +194,9 @@ try {
 
     if (Test-Path $BalconPath) {
         $proc = Start-Process -FilePath $BalconPath -ArgumentList @("-n", $Voice, "-f", $tempTxt, "-w", $runWav) -NoNewWindow -PassThru
-        if (-not $proc.WaitForExit(15000)) {
+        if (-not $proc.WaitForExit(30000)) {
             $proc.Kill()
-            throw "balcon.exe timed out after 15 seconds"
+            throw "balcon.exe timed out after 30 seconds"
         }
     } else {
         Add-Type -AssemblyName System.Speech
@@ -204,6 +206,7 @@ try {
         $synth.Speak($fullScript)
         $synth.Dispose()
     }
+    Remove-Item $tempTxt -Force -ErrorAction SilentlyContinue
 
     # 5. Pick Jingles (include "Halloween Jingle" Oct 1 - Nov 1)
     $now = Get-Date

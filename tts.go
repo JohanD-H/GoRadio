@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+    "time"
 )
 
 type AnnouncementConfig struct {
@@ -34,6 +35,19 @@ type Announcer struct {
 	preSeqIdx    int
 	postSeqIdx   int
 	recentTracks []QueueItem
+}
+
+var ttsMu sync.Mutex
+
+func cleanupOldTTSFiles() {
+	pattern := filepath.Join(os.TempDir(), "goradio_tts_*.wav")
+	matches, _ := filepath.Glob(pattern)
+	cutoff := time.Now().Add(-2 * time.Minute)
+	for _, f := range matches {
+		if info, err := os.Stat(f); err == nil && info.ModTime().Before(cutoff) {
+			_ = os.Remove(f)
+		}
+	}
 }
 
 func loadAnnouncements(path string) AnnouncementConfig {
@@ -171,7 +185,7 @@ func (a *Announcer) BuildPreAnnouncement(track QueueItem, appCfg AppConfig) (wav
 		fmt.Printf("[TTS Skipped] %v\n", err)
 		return "", "", 0
 	}
-	outWav := filepath.Join(os.TempDir(), "goradio_tts_pre.wav")
+	outWav := filepath.Join(os.TempDir(), fmt.Sprintf("goradio_tts_pre_%d.wav", time.Now().UnixNano()))
 	if err := synthesizeSpeech(text, outWav, appCfg); err != nil {
 		fmt.Printf("[TTS Pre Error] %v\n", err)
 		return "", "", 0
@@ -219,7 +233,7 @@ func (a *Announcer) BuildPostAnnouncement(track QueueItem, appCfg AppConfig) str
 		fmt.Printf("[TTS Skipped] %v\n", err)
 		return ""
 	}
-	outWav := filepath.Join(os.TempDir(), "goradio_tts_post.wav")
+	outWav := filepath.Join(os.TempDir(), fmt.Sprintf("goradio_tts_post_%d.wav", time.Now().UnixNano()))
 	if err := synthesizeSpeech(text, outWav, appCfg); err != nil {
 		fmt.Printf("[TTS Post Error] %v\n", err)
 		return ""
@@ -228,10 +242,13 @@ func (a *Announcer) BuildPostAnnouncement(track QueueItem, appCfg AppConfig) str
 }
 
 func synthesizeSpeech(text, outWav string, cfg AppConfig) error {
+	ttsMu.Lock()
+	defer ttsMu.Unlock()
+	cleanupOldTTSFiles()
+
 	_ = os.Remove(outWav)
 
-	var cmd *exec.Cmd
-    
+	var cmd *exec.Cmd    
 	// 1. Custom CLI executable + arguments (e.g. bin\balcon.exe + -n "%voice%" -t "%text%" -w "%out%")
 	if strings.TrimSpace(cfg.TTSBin) != "" {
 		rawArgs := cfg.TTSArgs
@@ -247,6 +264,7 @@ func synthesizeSpeech(text, outWav string, cfg AppConfig) error {
 		for i := range args {
 			args[i] = replacer.Replace(args[i])
 		}
+        
         cleanBin := filepath.FromSlash(strings.TrimSpace(cfg.TTSBin))
 		cmd = exec.Command(cleanBin, args...)
 		return runAndCapture(cmd)
