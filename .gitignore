@@ -8,6 +8,10 @@ TTS-Templates
 bin
 Doc
 Scripts/php
+Scripts/Old
+Scripts/*.ps1
+!Scripts/*.example.ps1
+Scripts/*.sh
 SQL
 *.exe
 *.csv
