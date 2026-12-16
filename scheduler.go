@@ -372,14 +372,12 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Paused & announced %s", targetTime.Format("15:04")))
 
 		case "overlay":
-			origVol := engine.GetVolume()
-			if state.IsPlaying && !state.IsPaused && origVol > opts.DuckVol {
-				engine.SetVolume(opts.DuckVol)
+			masterVol := engine.GetMasterVolume()
+			if state.IsPlaying && !state.IsPaused && masterVol > opts.DuckVol {
+				engine.SetDuckVolume(opts.DuckVol)
 			}
-			engine.PlayClips(items, cfg.AudioDevice, origVol)
-			if state.IsPlaying && !state.IsPaused && origVol > opts.DuckVol {
-				engine.SetVolume(origVol)
-			}
+			engine.PlayClips(items, cfg.AudioDevice, masterVol)
+			engine.SetDuckVolume(0)
 			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Overlaid %s (ducked to %d%%)", targetTime.Format("15:04"), opts.DuckVol))
 
         case "toggle_announcements":
@@ -537,9 +535,11 @@ func runEventScript(db *sql.DB, engine *PlayerEngine, eventName, scriptPath stri
 		engine.InsertTop(tracks)
 	}
 
-	if len(resp.Tracks) > 0 {
-        logEventRun(db, eventName, "OK", fmt.Sprintf("Queued %d tracks (%s)", len(tracks), resp.Action))
-		fmt.Printf("Event '%s' queued %d tracks (%s)\n", eventName, len(resp.Tracks), resp.Action)
+	if len(tracks) > 0 {
+		logEventRun(db, eventName, "OK", fmt.Sprintf("Queued %d tracks (%s)", len(tracks), resp.Action))
+		fmt.Printf("Event '%s' queued %d tracks (%s)\n", eventName, len(tracks), resp.Action)
+	} else {
+		logEventRun(db, eventName, "OK", "Script ran cleanly (0 tracks queued)")
 	}
 }
 

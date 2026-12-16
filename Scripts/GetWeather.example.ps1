@@ -1,8 +1,8 @@
 # GoRadio NOAA Weather Report Script (No API Key Required)
 param(
-    [double]$Lat = 40.4359,   # Quakertown, PA area
-    [double]$Lon = -75.3814,
-    [string]$Voice = "VW Julie",
+    [double]$Lat = xx.xxxx,                 # Use maps.google.com, find you location and copy Lat/Lon!
+    [double]$Lon = -yy.yyyy,
+    [string]$Voice = "....",                # Pick the TTS voice you want
     [string]$BalconPath = "$PSScriptRoot\..\bin\balcon.exe",
     [string]$OutWav = "$env:TEMP\goradio_weather.wav"
 )
@@ -23,7 +23,35 @@ function Invoke-NWS($Uri) {
     }
 }
 
+function Convert-DegreesToCompass([double]$Deg) {
+    $dirs = @(
+        "North", "North-North-East", "North-East", "East-North-East",
+        "East", "East-South-East", "South-East", "South-South-East",
+        "South", "South-South-West", "South-West", "West-South-West",
+        "West", "West-North-West", "North-West", "North-North-West"
+    )
+    $idx = [int][math]::Floor((($Deg % 360) + 11.25) / 22.5) % 16
+    return $dirs[$idx]
+}
+
 try {
+    # 0. Check for Active NOAA Weather Alerts/Warnings at Lat/Lon
+    $alertParts = @()
+    try {
+        $alertsData = Invoke-NWS "$baseApi/alerts/active?point=$Lat,$Lon"
+        $seenEvents = @{}
+        foreach ($feat in $alertsData.features) {
+            $props = $feat.properties
+            if ($props.status -eq "Actual" -and $props.event -and -not $seenEvents.ContainsKey($props.event)) {
+                $seenEvents[$props.event] = $true
+                $headline = if ($props.headline) { $props.headline } else { $props.event }
+                # Clean NWS timestamps/abbreviations for smoother TTS reading
+                $headline = ($headline -replace '\r?\n', ' ') -replace '\bEST\b', 'Eastern Standard Time' -replace '\bEDT\b', 'Eastern Daylight Time'
+                $alertParts += "Weather Alert: $headline."
+            }
+        }
+    } catch {}
+
     # 1. Resolve NWS gridpoint & nearest observation stations
     $pointData = Invoke-NWS "$baseApi/points/$Lat,$Lon"
     $forecastUrl = $pointData.properties.forecast
@@ -49,18 +77,86 @@ try {
 
     $currentParts = @()
     if ($null -ne $obs) {
+        # Observation Timestamp (include Month + Day only if not today)
+        $whenText = ""
+        if ($obs.timestamp) {
+            try {
+                $obsLocal = ([datetimeoffset]::Parse($obs.timestamp)).LocalDateTime
+                $timeStr = $obsLocal.ToString("h:mm tt")
+                if ($obsLocal.Date -ne (Get-Date).Date) {
+                    $dateStr = $obsLocal.ToString("MMMM d")
+                    $whenText = " on $dateStr at $timeStr"
+                } else {
+                    $whenText = " at $timeStr"
+                }
+            } catch {}
+        }
+
+        # Temperature & Sky Condition
         $tempF = [math]::Round(($obs.temperature.value * 9 / 5) + 32)
         $desc = if ($obs.textDescription) { " with $($obs.textDescription.ToLower())" } else { "" }
-        $currentParts += "Currently at $stationName, it is $tempF degrees$desc."
+        $currentParts += "Currently, the weather observed at $stationName$whenText is $tempF degrees$desc."
 
-        if ($null -ne $obs.relativeHumidity.value) {
-            $hum = [math]::Round($obs.relativeHumidity.value)
-            $currentParts += "Humidity is $hum percent."
+        # Feels-Like: Wind Chill or Heat Index (only populated by NWS when applicable)
+        if ($null -ne $obs.windChill.value) {
+            $wcF = [math]::Round(($obs.windChill.value * 9 / 5) + 32)
+            if ($wcF -ne $tempF) {
+                $currentParts += "With the winned chill, it feels like $wcF degrees."
+            }
+        } elseif ($null -ne $obs.heatIndex.value) {
+            $hiF = [math]::Round(($obs.heatIndex.value * 9 / 5) + 32)
+            if ($hiF -ne $tempF) {
+                $currentParts += "With the heat index, it feels like $hiF degrees."
+            }
         }
-        if ($null -ne $obs.windSpeed.value) {
+
+        # Relative Humidity & Dewpoint
+        if ($null -ne $obs.relativeHumidity.value -and $obs.relativeHumidity.value -gt 0) {
+            $hum = [math]::Round($obs.relativeHumidity.value)
+            $currentParts += "Relative humidity is $hum percent."
+        }
+        if ($null -ne $obs.dewpoint.value) {
+            $dewF = [math]::Round(($obs.dewpoint.value * 9 / 5) + 32)
+            $currentParts += "Dewpoint is $dewF degrees."
+        }
+
+        # Wind Direction, Speed, and Gusts (skip if 0/null)
+        $windMph = 0
+        if ($null -ne $obs.windSpeed.value -and $obs.windSpeed.value -gt 0) {
             $windMph = [math]::Round($obs.windSpeed.value * 0.621371)
-            if ($windMph -gt 0) {
-                $currentParts += "Winds are at $windMph miles per hour."
+        }
+        $gustMph = 0
+        if ($null -ne $obs.windGust.value -and $obs.windGust.value -gt 0) {
+            $gustMph = [math]::Round($obs.windGust.value * 0.621371)
+        }
+
+        if ($windMph -gt 0) {
+            $dirText = ""
+            if ($null -ne $obs.windDirection.value) {
+                $dirText = " from the $(Convert-DegreesToCompass $obs.windDirection.value)"
+            }
+            $windSentence = "Winds are$dirText at $windMph miles per hour"
+            if ($gustMph -gt 0) {
+                $windSentence += ", with gusts up to $gustMph miles per hour"
+            }
+            $currentParts += "$windSentence."
+        }
+
+        # Barometric Pressure (Pascals -> inHg)
+        if ($null -ne $obs.barometricPressure.value -and $obs.barometricPressure.value -gt 0) {
+            $inHg = [math]::Round($obs.barometricPressure.value * 0.0002953, 2)
+            if ($inHg -gt 0) {
+                $currentParts += "Barometric pressure is $inHg inches."
+            }
+        }
+
+        # Visibility (Meters -> Miles)
+        if ($null -ne $obs.visibility.value -and $obs.visibility.value -gt 0) {
+            $visMiles = [math]::Round($obs.visibility.value / 1609.344, 1)
+            if ($visMiles -gt 0) {
+                $visStr = if ($visMiles -ge 10) { "10" } else { "$visMiles" }
+                $unitStr = if ($visStr -eq "1") { "mile" } else { "miles" }
+                $currentParts += "Visibility is $visStr $unitStr."
             }
         }
     }
@@ -75,20 +171,27 @@ try {
         $forecastParts += "$($p.name): $cleanDetail"
     }
 
-    $fullScript = (@($currentParts + $forecastParts) -join " ").Trim()
+    # $fullScript = (@($currentParts + $forecastParts) -join " ").Trim()
+    $fullScript = (@($alertParts + $currentParts + $forecastParts) -join " ").Trim()
 
-    # Phonetic TTS pronunciation fixes
+    # Phonetic TTS pronunciation fixes for SAPI5 voices
     $fullScript = $fullScript -replace '\bwinds\b', 'winneds'
     $fullScript = $fullScript -replace '\bwind\b', 'winned'
 
-    # 4. Synthesize speech via temp text file
+    # 4. Synthesize speech via temp text file into a unique timestamped WAV (never collides with active ffplay)
     $tempTxt = "$env:TEMP\goradio_weather.txt"
     [System.IO.File]::WriteAllText($tempTxt, $fullScript, [System.Text.Encoding]::UTF8)
 
-    if (Test-Path $OutWav) { Remove-Item $OutWav -Force }
+    # Clean up old weather WAVs older than 30 minutes
+    Get-ChildItem -Path $env:TEMP -Filter "goradio_weather_*.wav" -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -lt (Get-Date).AddMinutes(-30) } |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+
+    $stamp = (Get-Date).ToString("yyyyMMdd_HHmmss_fff")
+    $runWav = "$env:TEMP\goradio_weather_$stamp.wav"
 
     if (Test-Path $BalconPath) {
-        $proc = Start-Process -FilePath $BalconPath -ArgumentList @("-n", $Voice, "-f", $tempTxt, "-w", $OutWav) -NoNewWindow -PassThru
+        $proc = Start-Process -FilePath $BalconPath -ArgumentList @("-n", $Voice, "-f", $tempTxt, "-w", $runWav) -NoNewWindow -PassThru
         if (-not $proc.WaitForExit(15000)) {
             $proc.Kill()
             throw "balcon.exe timed out after 15 seconds"
@@ -97,7 +200,7 @@ try {
         Add-Type -AssemblyName System.Speech
         $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
         try { $synth.SelectVoice($Voice) } catch {}
-        $synth.SetOutputToWaveFile($OutWav)
+        $synth.SetOutputToWaveFile($runWav)
         $synth.Speak($fullScript)
         $synth.Dispose()
     }
@@ -117,7 +220,7 @@ try {
         tracks = @(
             @{ category = $introJingleCat },
             @{
-                file_path = $OutWav
+                file_path = $runWav
                 artist    = "NOAA Weather"
                 title     = "Current Conditions & 2-Day Forecast"
                 category  = "Weather"

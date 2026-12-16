@@ -40,8 +40,9 @@ type PlayerEngine struct {
 	activeCmd     *exec.Cmd
 	paused        bool
 	skipRequested bool
-	volume        int
 	volChanged    bool
+	volume        int
+	duckVol       int // > 0 when temporarily ducked for TTS/SayTime; 0 = normal master volume
 }
 
 func (p *PlayerEngine) Stop() {
@@ -79,7 +80,32 @@ func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) 
 func (p *PlayerEngine) GetVolume() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.duckVol > 0 {
+		return p.duckVol
+	}
 	return p.volume
+}
+
+func (p *PlayerEngine) GetMasterVolume() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.volume
+}
+
+// SetDuckVolume temporarily lowers playback volume without overwriting master volume or config.json
+func (p *PlayerEngine) SetDuckVolume(vol int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.duckVol == vol {
+		return
+	}
+	p.duckVol = vol
+	if p.current.IsPlaying && !p.paused && p.activeCmd != nil && p.activeCmd.Process != nil {
+		elapsed := time.Since(p.current.StartedAt).Seconds()
+		p.current.SeekOffset += elapsed
+		p.volChanged = true
+		_ = p.activeCmd.Process.Kill()
+	}
 }
 
 func (p *PlayerEngine) SetVolume(vol int) {

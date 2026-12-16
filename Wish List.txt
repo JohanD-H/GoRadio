@@ -28,6 +28,7 @@ X - Added Skip beginning and/or end silence in audio files setting. Can also be 
 X - Settings export/import option
 X - Fixed running multiple event at the same time caused errrors
 X - Running in background is documented in the README.MD
+X - Scripts: GetWeather.example.ps1 and GetWeatherAlerts.example.ps1
 
 History amount selectable, 25, 50, 75, custom?
 Selectable Recent Event Execution Log date/time, days, hours, minutes?

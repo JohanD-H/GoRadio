@@ -300,6 +300,25 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			}
 		}
 
+        appCfg = loadConfig("config.json")
+        preWav, preMode, duckVol = announcer.BuildPreAnnouncement(next, appCfg)
+        engine.SetDuckVolume(0) // always start clean
+
+        if preWav != "" {
+            if preMode == "overlay" {
+                masterVol := engine.GetMasterVolume()
+                if masterVol > duckVol {
+                    engine.SetDuckVolume(duckVol)
+                }
+                go func(wav string, voiceVol int) {
+                    engine.PlayClips([]QueueItem{{FilePath: wav}}, deviceName, voiceVol)
+                    engine.SetDuckVolume(0) // restore master volume as soon as voice finishes
+                }(preWav, masterVol)
+            } else {
+                engine.PlayClips([]QueueItem{{FilePath: preWav}}, deviceName, engine.GetMasterVolume())
+            }
+        }
+
 		// 3. Update live NowPlayingState
 		engine.mu.Lock()
 		engine.skipRequested = false
@@ -334,7 +353,10 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			engine.mu.Lock()
 			offset := engine.current.SeekOffset
 			engine.current.StartedAt = time.Now()
-			vol := engine.volume
+            vol := engine.volume
+            if engine.duckVol > 0 {
+                vol = engine.duckVol
+            }
 			if vol <= 0 && !engine.current.IsPlaying {
 				vol = 100
 			}
@@ -378,6 +400,7 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 
 		engine.mu.Lock()
 		engine.current.IsPlaying = false
+        engine.duckVol = 0
 		engine.mu.Unlock()
 
 		if postWav := announcer.BuildPostAnnouncement(next, appCfg); postWav != "" {
