@@ -29,8 +29,8 @@ X - Settings export/import option
 X - Fixed running multiple event at the same time caused errrors
 X - Running in background is documented in the README.MD
 X - Scripts: GetWeather.example.ps1 and GetWeatherAlerts.example.ps1
+X - crossfading between songs
 
 History amount selectable, 25, 50, 75, custom?
 Selectable Recent Event Execution Log date/time, days, hours, minutes?
-crossfading between songs
 

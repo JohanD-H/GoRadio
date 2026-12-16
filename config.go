@@ -6,22 +6,24 @@ import (
 )
 
 type AppConfig struct {
-	DBPath             string `json:"db_path"`
-	AudioDevice        string `json:"audio_device"`
-	WebPort            int    `json:"web_port"`
-	AutoPlay           bool   `json:"auto_play"`
-	SplitMultiArtists  bool   `json:"split_multi_artists"`
-	Volume             int    `json:"volume"`
-	SayTimeDir         string `json:"say_time_dir"`
-	TTSVoice           string `json:"tts_voice"`
-	TTSBin             string `json:"tts_bin"`
-	TTSArgs            string `json:"tts_args"`
-	TTSCommand         string `json:"tts_command,omitempty"`
-	TrimStartSilence   bool   `json:"trim_start_silence"`
-	TrimEndSilence     bool   `json:"trim_end_silence"`
-	SilenceThresholdDB int    `json:"silence_threshold_db"`
-	PlayerBackend      string `json:"player_backend"` // "ffmpeg" or "mpv"
+	DBPath             string  `json:"db_path"`
+	AudioDevice        string  `json:"audio_device"`
+	WebPort            int     `json:"web_port"`
+	AutoPlay           bool    `json:"auto_play"`
+	SplitMultiArtists  bool    `json:"split_multi_artists"`
+	Volume             int     `json:"volume"`
+	SayTimeDir         string  `json:"say_time_dir"`
+	TTSVoice           string  `json:"tts_voice"`
+	TTSBin             string  `json:"tts_bin"`
+	TTSArgs            string  `json:"tts_args"`
+	TTSCommand         string  `json:"tts_command,omitempty"`
+	TrimStartSilence   bool    `json:"trim_start_silence"`
+	TrimEndSilence     bool    `json:"trim_end_silence"`
+	SilenceThresholdDB int     `json:"silence_threshold_db"`
+	PlayerBackend      string  `json:"player_backend"` // "ffmpeg" or "mpv"
+	CrossfadeSec       float64 `json:"crossfade_sec"`  // 0 = off, default 4.0
 }
+
 func loadConfig(path string) AppConfig {
 	cfg := AppConfig{
 		DBPath:             "radio.db",
@@ -34,6 +36,7 @@ func loadConfig(path string) AppConfig {
 		TrimStartSilence:   false,
 		TrimEndSilence:     false,
 		SilenceThresholdDB: -70,
+        CrossfadeSec:       4,
 	}
 
 	data, err := os.ReadFile(path)

@@ -920,6 +920,7 @@ async function loadSettings() {
   document.getElementById('cfg-trim-start').checked = !!cfg.trim_start_silence;
   document.getElementById('cfg-trim-end').checked = !!cfg.trim_end_silence;
   document.getElementById('cfg-trim-db').value = cfg.silence_threshold_db || -50;
+  document.getElementById('cfg-crossfade').value = cfg.crossfade_sec ?? 4;
   await refreshTTSVoices(cfg.tts_voice || '');
   document.getElementById('cfg-dirty-badge').style.display = 'none';
   document.getElementById('cfg-backend').value = cfg.player_backend || 'ffmpeg';
@@ -940,6 +941,8 @@ async function saveSettings() {
   cfg.trim_end_silence = document.getElementById('cfg-trim-end').checked;
   cfg.silence_threshold_db = parseInt(document.getElementById('cfg-trim-db').value) || -50;
   cfg.player_backend = document.getElementById('cfg-backend').value || 'ffmpeg';
+  const cfVal = parseFloat(document.getElementById('cfg-crossfade').value);
+  cfg.crossfade_sec = isNaN(cfVal) ? 4 : Math.max(0, Math.min(15, cfVal));
   await post('/api/config', cfg);
   document.getElementById('cfg-dirty-badge').style.display = 'none';
   alert('Station settings saved to config.json');

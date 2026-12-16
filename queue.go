@@ -35,10 +35,20 @@ type PlayerEngine struct {
 	priorityQueue []QueueItem
 	current       NowPlayingState
 	backend       AudioBackend
+	fadingBackend AudioBackend
 	paused        bool
 	skipRequested bool
 	volume        int
 	duckVol       int // >= 0 when temporarily ducked (0 = mute); -1 = normal master volume
+}
+
+func (p *PlayerEngine) stopAllBackendsLocked() {
+	if p.backend != nil {
+		p.backend.Stop()
+	}
+	if p.fadingBackend != nil {
+		p.fadingBackend.Stop()
+	}
 }
 
 func (p *PlayerEngine) Stop() {
@@ -47,7 +57,7 @@ func (p *PlayerEngine) Stop() {
 	p.paused = true
 	p.current.IsPlaying = false
 	if p.backend != nil {
-		p.backend.Stop()
+		p.stopAllBackendsLocked()
 	}
 }
 
@@ -60,7 +70,7 @@ func (p *PlayerEngine) Pause() {
 	p.current.SeekOffset += time.Since(p.current.StartedAt).Seconds()
 	p.paused = true
 	if p.backend != nil {
-		p.backend.Stop()
+		p.stopAllBackendsLocked()
 	}
 }
 
@@ -82,7 +92,7 @@ func (p *PlayerEngine) Skip() {
 	p.paused = false
 	p.skipRequested = true
 	if p.backend != nil {
-		p.backend.Stop()
+		p.stopAllBackendsLocked()
 	}
 }
 

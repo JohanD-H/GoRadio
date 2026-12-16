@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -20,6 +21,14 @@ type RotationStep struct {
 	TitleRepeatMin  int
 	TrackRepeatMin  int
 	CustomSQL       string
+}
+
+type prefetchedTrack struct {
+	item     QueueItem
+	duration float64
+	preWav   string
+	preMode  string
+	duckVol  int
 }
 
 func buildSilenceFilter(cfg AppConfig) string {
@@ -39,6 +48,17 @@ func buildSilenceFilter(cfg AppConfig) string {
 		parts = append(parts, fmt.Sprintf("stop_periods=1:stop_duration=0.5:stop_threshold=%ddB", thresh))
 	}
 	return "silenceremove=" + strings.Join(parts, ":")
+}
+
+func appendFadeFilter(baseAF string, fadeInSec float64) string {
+	if fadeInSec <= 0 {
+		return baseAF
+	}
+	fade := fmt.Sprintf("afade=t=in:st=0:d=%.2f", fadeInSec)
+	if baseAF == "" {
+		return fade
+	}
+	return baseAF + "," + fade
 }
 
 func getActiveRotationSteps(db *sql.DB) ([]RotationStep, error) {
@@ -208,9 +228,70 @@ func pickTrackForStep(db *sql.DB, step RotationStep) (id int, path, artist, titl
 	return
 }
 
+func pickNextQueueItem(db *sql.DB, engine *PlayerEngine, stepIndex *int) (QueueItem, float64, bool) {
+	if queued, ok := engine.PopNext(); ok {
+		var duration float64
+		if queued.TrackID > 0 {
+			_ = db.QueryRow(`SELECT duration_sec FROM tracks WHERE id = ?`, queued.TrackID).Scan(&duration)
+		}
+		if duration <= 0 {
+			duration = probeDuration(queued.FilePath)
+		}
+		return queued, duration, true
+	}
+
+	steps, err := getActiveRotationSteps(db)
+	if err != nil || len(steps) == 0 {
+		steps = []RotationStep{{
+			CategoryID: 1, CategoryName: "Default",
+			SelectionMode: "least_recently_played", ArtistRepeatMin: 60, TrackRepeatMin: 240, TitleRepeatMin: 120,
+		}}
+	}
+
+	if *stepIndex >= len(steps) {
+		*stepIndex = 0
+	}
+	currentStep := steps[*stepIndex]
+	*stepIndex++
+
+	id, path, artist, title, dur, err := pickTrackForStep(db, currentStep)
+	if err != nil {
+		fmt.Printf("No tracks available in category '%s', waiting 5s...\n", currentStep.CategoryName)
+		return QueueItem{}, 0, false
+	}
+
+	return QueueItem{
+		TrackID:  id,
+		FilePath: path,
+		Artist:   artist,
+		Title:    title,
+		Category: currentStep.CategoryName,
+	}, dur, true
+}
+
+func fadeOutAndStop(engine *PlayerEngine, oldBackend AudioBackend, fadeScale *atomic.Int64, fadeSec float64) {
+	steps := 20
+	if fadeSec <= 0 {
+		fadeSec = 4.0
+	}
+	stepDur := time.Duration((fadeSec*1000)/float64(steps)) * time.Millisecond
+	for i := steps - 1; i >= 0; i-- {
+		time.Sleep(stepDur)
+		fadeScale.Store(int64((i * 100) / steps))
+	}
+	oldBackend.Stop()
+	engine.mu.Lock()
+	if engine.fadingBackend == oldBackend {
+		engine.fadingBackend = nil
+	}
+	engine.mu.Unlock()
+}
+
 func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 	stepIndex := 0
 	announcer := &Announcer{}
+	var prefetched *prefetchedTrack
+	incomingFadeSec := 0.0
 
 	if deviceName != "" {
 		fmt.Printf("Routing audio output to: %s\n", deviceName)
@@ -219,60 +300,36 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 	for {
 		var next QueueItem
 		var duration float64
+		var preWav, preMode string
+		var duckVol int
+		appCfg := loadConfig("config.json")
 
-		// 1. Check Priority Queue first (populated by Scheduled Events or Web UI)
-		if queued, ok := engine.PopNext(); ok {
-			next = queued
-			if next.TrackID > 0 {
-				_ = db.QueryRow(`SELECT duration_sec FROM tracks WHERE id = ?`, next.TrackID).Scan(&duration)
-			}
-			if duration <= 0 {
-				duration = probeDuration(next.FilePath)
-			}
+		if prefetched != nil {
+			next = prefetched.item
+			duration = prefetched.duration
+			preWav = prefetched.preWav
+			preMode = prefetched.preMode
+			duckVol = prefetched.duckVol
+			prefetched = nil
 		} else {
-			// 2. Otherwise pull next track from active Rotation
-			steps, err := getActiveRotationSteps(db)
-			if err != nil || len(steps) == 0 {
-				steps = []RotationStep{{
-					CategoryID: 1, CategoryName: "Default",
-					SelectionMode: "least_recently_played", ArtistRepeatMin: 60, TrackRepeatMin: 240, TitleRepeatMin: 120,
-				}}
-			}
-
-			if stepIndex >= len(steps) {
-				stepIndex = 0
-			}
-			currentStep := steps[stepIndex]
-			stepIndex++
-
-			id, path, artist, title, dur, err := pickTrackForStep(db, currentStep)
-			if err != nil {
-				fmt.Printf("No tracks available in category '%s', waiting 5s...\n", currentStep.CategoryName)
+			var ok bool
+			next, duration, ok = pickNextQueueItem(db, engine, &stepIndex)
+			if !ok {
 				time.Sleep(5 * time.Second)
 				continue
 			}
 
-			next = QueueItem{
-				TrackID:  id,
-				FilePath: path,
-				Artist:   artist,
-				Title:    title,
-				Category: currentStep.CategoryName,
+			// Verify file still exists on disk before logging or playing
+			if _, err := os.Stat(next.FilePath); errors.Is(err, os.ErrNotExist) {
+				fmt.Printf("[%s] [MISSING FILE] Disabling track: %s\n", time.Now().Format("15:04:05"), next.FilePath)
+				if next.TrackID > 0 {
+					_, _ = db.Exec(`UPDATE tracks SET enabled = 0 WHERE id = ?`, next.TrackID)
+				}
+				continue
 			}
-			duration = dur
-		}
 
-		// Verify file still exists on disk before logging or playing
-		if _, err := os.Stat(next.FilePath); errors.Is(err, os.ErrNotExist) {
-			fmt.Printf("[%s] [MISSING FILE] Disabling track: %s\n", time.Now().Format("15:04:05"), next.FilePath)
-			if next.TrackID > 0 {
-				_, _ = db.Exec(`UPDATE tracks SET enabled = 0 WHERE id = ?`, next.TrackID)
-			}
-			continue
+			preWav, preMode, duckVol = announcer.BuildPreAnnouncement(next, appCfg)
 		}
-
-		appCfg := loadConfig("config.json")
-		preWav, preMode, duckVol := announcer.BuildPreAnnouncement(next, appCfg)
 
 		// 1. "separate" mode: play pre-announcement cleanly before the song starts
 		if preWav != "" && preMode != "overlay" {
@@ -304,12 +361,17 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			_, _ = db.Exec(`UPDATE tracks SET play_count = play_count + 1, last_played = CURRENT_TIMESTAMP WHERE id = ?`, next.TrackID)
 		}
 
-		// Inner loop handles Pause / Resume via SeekOffset; Volume & Ducking happen live inside the backend!
+		var crossfadeTriggered atomic.Bool
+
+		// Inner loop handles Pause / Resume via SeekOffset; Volume, Ducking & Crossfade happen live!
 		for {
 			if engine.IsPaused() {
 				time.Sleep(200 * time.Millisecond)
 				continue
 			}
+
+			var fadeScale atomic.Int64
+			fadeScale.Store(100)
 
 			engine.mu.Lock()
 			offset := engine.current.SeekOffset
@@ -322,6 +384,10 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			if next.TrackID > 0 {
 				silenceAF = buildSilenceFilter(appCfg)
 			}
+			if offset <= 0.5 && incomingFadeSec > 0 {
+				silenceAF = appendFadeFilter(silenceAF, incomingFadeSec)
+				incomingFadeSec = 0
+			}
 
 			overlayPath := ""
 			var wavDur float64
@@ -333,17 +399,112 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 				}
 				preWav = "" // consume overlay so pause/resume doesn't replay it
 			}
-			if err := backend.Play(next.FilePath, offset, silenceAF, overlayPath, wavDur, duckVol, deviceName, engine.GetEffectiveVolume); err != nil {
-				fmt.Printf("[Playback Error] %v\n", err)
+
+			// Start crossfade watcher when enabled and track is long enough (>= 12s)
+			watchStopCh := make(chan struct{})
+			cfSec := appCfg.CrossfadeSec
+			if cfSec > 0 && duration >= 12.0 {
+				go func(curBackend AudioBackend, scalePtr *atomic.Int64, fadeWindow float64) {
+					ticker := time.NewTicker(250 * time.Millisecond)
+					defer ticker.Stop()
+					for {
+						select {
+						case <-watchStopCh:
+							return
+						case <-ticker.C:
+							st := engine.GetState()
+							if !st.IsPlaying || st.IsPaused || st.RemainingSec > fadeWindow || st.RemainingSec <= 0.2 {
+								continue
+							}
+
+							// Peek at next track; only crossfade if file exists and pre-announcement is overlay/none
+							cand, candDur, ok := pickNextQueueItem(db, engine, &stepIndex)
+							if !ok {
+								return
+							}
+							if _, err := os.Stat(cand.FilePath); errors.Is(err, os.ErrNotExist) {
+								if cand.TrackID > 0 {
+									_, _ = db.Exec(`UPDATE tracks SET enabled = 0 WHERE id = ?`, cand.TrackID)
+								}
+								return
+							}
+
+							latestCfg := loadConfig("config.json")
+							cPreWav, cPreMode, cDuckVol := announcer.BuildPreAnnouncement(cand, latestCfg)
+							prefetched = &prefetchedTrack{
+								item:     cand,
+								duration: candDur,
+								preWav:   cPreWav,
+								preMode:  cPreMode,
+								duckVol:  cDuckVol,
+							}
+
+							// If next track requires a "separate" spoken intro or is a short jingle, let current track finish cleanly
+							if (cPreWav != "" && cPreMode != "overlay") || candDur < 12.0 {
+								return
+							}
+
+							if crossfadeTriggered.CompareAndSwap(false, true) {
+								incomingFadeSec = fadeWindow
+								engine.mu.Lock()
+								if engine.backend == curBackend {
+									engine.fadingBackend = curBackend
+									engine.backend = nil
+								}
+								engine.mu.Unlock()
+
+								go fadeOutAndStop(engine, curBackend, scalePtr, fadeWindow)
+							}
+							return
+						}
+					}
+				}(backend, &fadeScale, cfSec)
 			}
 
+			getScaledVol := func() int {
+				base := engine.GetEffectiveVolume()
+				sc := int(fadeScale.Load())
+				if sc >= 100 {
+					return base
+				}
+				if sc <= 0 {
+					return 0
+				}
+				return (base * sc) / 100
+			}
+
+			playDoneCh := make(chan error, 1)
+			go func() {
+				playDoneCh <- backend.Play(next.FilePath, offset, silenceAF, overlayPath, wavDur, duckVol, deviceName, getScaledVol)
+			}()
+
+			// Wait either for natural playback end OR for crossfade handoff to Song B
+			for {
+				select {
+				case err := <-playDoneCh:
+					close(watchStopCh)
+					if err != nil && !crossfadeTriggered.Load() {
+						fmt.Printf("[Playback Error] %v\n", err)
+					}
+					goto PlaybackFinished
+				case <-time.After(100 * time.Millisecond):
+					if crossfadeTriggered.Load() {
+						close(watchStopCh)
+						goto PlaybackFinished
+					}
+				}
+			}
+
+		PlaybackFinished:
 			engine.mu.Lock()
-			engine.backend = nil
+			if engine.backend == backend {
+				engine.backend = nil
+			}
 			wasPaused := engine.paused
 			wasStopped := !engine.current.IsPlaying
 			engine.mu.Unlock()
 
-			if wasStopped || !wasPaused {
+			if crossfadeTriggered.Load() || wasStopped || !wasPaused {
 				break
 			}
 		}
@@ -353,8 +514,11 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 		engine.duckVol = -1
 		engine.mu.Unlock()
 
-		if postWav := announcer.BuildPostAnnouncement(next, appCfg); postWav != "" {
-			engine.PlayClips([]QueueItem{{FilePath: postWav}}, deviceName, engine.GetMasterVolume())
+		// Only play post-announcement when we didn't crossfade into the next song
+		if !crossfadeTriggered.Load() {
+			if postWav := announcer.BuildPostAnnouncement(next, appCfg); postWav != "" {
+				engine.PlayClips([]QueueItem{{FilePath: postWav}}, deviceName, engine.GetMasterVolume())
+			}
 		}
 	}
 }
@@ -372,4 +536,3 @@ func probeDuration(path string) float64 {
 	}
 	return 0
 }
-

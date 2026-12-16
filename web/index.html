@@ -370,12 +370,19 @@
              placeholder='-n "%voice%" -t "%text%" -w "%out%"'>
       <span class="badge" title='Copyable placeholders: %voice%  %text%  %out%'>Tokens: %voice% %text% %out%</span>
     </div>
-    <label>Audio Engine:
-      <select id="cfg-backend" onchange="markSettingsDirty()">
-        <option value="ffmpeg">FFmpeg (Built-in PCM - Recommended)</option>
-        <option value="mpv">MPV (External IPC)</option>
-      </select>
-    </label>
+    <div class="row-form">
+      <label>Audio Engine:
+        <select id="cfg-backend" onchange="markSettingsDirty()">
+          <option value="ffmpeg">FFmpeg (Built-in PCM - Recommended)</option>
+          <option value="mpv">MPV (External IPC)</option>
+        </select>
+      </label>
+    </div>
+    <div class="row-form">
+      <label>Crossfade (sec):
+        <input id="cfg-crossfade" type="number" min="0" max="15" step="0.5" style="width:70px;" onchange="markSettingsDirty()">
+      </label>
+    </div>
     <button class="primary" onclick="saveSettings()">Save Station Settings</button>
     <button class="danger" style="float:right;" onclick="shutdownServer()">Shutdown Server</button>
     <span id="cfg-dirty-badge" class="badge" style="display:none; color:#fbbc04; margin-left:8px;">Unsaved changes</span>
