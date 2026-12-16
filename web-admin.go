@@ -735,6 +735,19 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 			bundle.Rotations = append(bundle.Rotations, rot)
 		}
 
+		// Build ID -> Name map for upgrading legacy toggle_event params during export
+		idToName := make(map[int]string)
+		if mapRows, err := db.Query(`SELECT id, name FROM events`); err == nil {
+			for mapRows.Next() {
+				var id int
+				var name string
+				if mapRows.Scan(&id, &name) == nil {
+					idToName[id] = name
+				}
+			}
+			mapRows.Close()
+		}
+
 		// Scheduled Events
 		if evRows, err := db.Query(`
 			SELECT name, COALESCE(schedule_type, 'daily'), COALESCE(schedule_value, ''),
@@ -743,6 +756,23 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 			for evRows.Next() {
 				var ev ScheduledEvent
 				if evRows.Scan(&ev.Name, &ev.ScheduleType, &ev.ScheduleValue, &ev.ActionType, &ev.ActionParam, &ev.Enabled) == nil {
+					if ev.ActionType == "toggle_event" && strings.HasPrefix(strings.TrimSpace(ev.ActionParam), "{") {
+						var opts struct {
+							EventID   int    `json:"event_id"`
+							EventName string `json:"event_name"`
+							Enabled   bool   `json:"enabled"`
+						}
+						if json.Unmarshal([]byte(ev.ActionParam), &opts) == nil && opts.EventName == "" && opts.EventID > 0 {
+							if resolvedName, ok := idToName[opts.EventID]; ok {
+								if b, mErr := json.Marshal(map[string]any{
+									"event_name": resolvedName,
+									"enabled":    opts.Enabled,
+								}); mErr == nil {
+									ev.ActionParam = string(b)
+								}
+							}
+						}
+					}
 					bundle.Events = append(bundle.Events, ev)
 				}
 			}

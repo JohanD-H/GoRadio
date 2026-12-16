@@ -128,7 +128,8 @@ func isEventDue(now time.Time, schedType, schedVal string) bool {
 
 	switch schedType {
 	case "interval":
-		mins, err := strconv.Atoi(strings.TrimSpace(schedVal))
+		cleaned := strings.TrimPrefix(strings.TrimSpace(schedVal), ":")
+		mins, err := strconv.Atoi(cleaned)
 		if err != nil || mins <= 0 {
 			return false
 		}
@@ -406,14 +407,22 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 
 	case "toggle_event":
 		var opts struct {
-			EventID int  `json:"event_id"`
-			Enabled bool `json:"enabled"`
+			EventID   int    `json:"event_id"`
+			EventName string `json:"event_name"`
+			Enabled   bool   `json:"enabled"`
 		}
-		if err := json.Unmarshal([]byte(strings.TrimSpace(ev.ActionParam)), &opts); err != nil || opts.EventID <= 0 {
+		if err := json.Unmarshal([]byte(strings.TrimSpace(ev.ActionParam)), &opts); err != nil || (strings.TrimSpace(opts.EventName) == "" && opts.EventID <= 0) {
 			logEventRun(db, ev.Name, "ERROR", "Invalid toggle_event parameters")
 			return
 		}
-		_, err := db.Exec(`UPDATE events SET enabled = ? WHERE id = ?`, opts.Enabled, opts.EventID)
+		var err error
+		targetLabel := opts.EventName
+		if strings.TrimSpace(opts.EventName) != "" {
+			_, err = db.Exec(`UPDATE events SET enabled = ? WHERE LOWER(name) = LOWER(?)`, opts.Enabled, strings.TrimSpace(opts.EventName))
+		} else {
+			targetLabel = fmt.Sprintf("#%d", opts.EventID)
+			_, err = db.Exec(`UPDATE events SET enabled = ? WHERE id = ?`, opts.Enabled, opts.EventID)
+		}
 		if err != nil {
 			logEventRun(db, ev.Name, "ERROR", err.Error())
 		} else {
@@ -421,7 +430,7 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 			if opts.Enabled {
 				stateStr = "Enabled"
 			}
-			logEventRun(db, ev.Name, "OK", fmt.Sprintf("%s event #%d", stateStr, opts.EventID))
+			logEventRun(db, ev.Name, "OK", fmt.Sprintf("%s event %s", stateStr, targetLabel))
 		}
 
     case "set_silence":

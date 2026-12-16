@@ -427,7 +427,10 @@ async function updateEventFormUI() {
     const evs = (await res.json()) || [];
     pSel.innerHTML = evs
       .filter(ev => ev.id !== editingEventID)
-      .map(ev => `<option value="${ev.id}">${ev.name} (#${ev.id})</option>`)
+      .map(ev => {
+        const safeVal = ev.name.replace(/"/g, '&quot;');
+        return `<option value="${safeVal}">${ev.name}</option>`;
+      })
       .join('');
   } else if (at === 'set_separation') {
     const [rotRes, catRes] = await Promise.all([fetch('/api/rotations'), fetch('/api/categories')]);
@@ -522,10 +525,6 @@ async function editEvent(idx) {
     document.getElementById('ev-param-select').value = e.action_param;
   } else if (e.action_type === 'toggle_announcements') {
     document.getElementById('ev-toggle-state').value = (e.action_param === 'true') ? 'true' : 'false';
-  } else if (e.action_type === 'toggle_event' && e.action_param.startsWith('{')) {
-    const parsed = JSON.parse(e.action_param);
-    document.getElementById('ev-param-select').value = String(parsed.event_id || '');
-    document.getElementById('ev-toggle-state').value = parsed.enabled ? 'true' : 'false';
   } else if (e.action_type === 'set_separation' && e.action_param.startsWith('{')) {
     const parsed = JSON.parse(e.action_param);
     document.getElementById('ev-sep-rot').value = parsed.rotation_name || '';
@@ -541,6 +540,15 @@ async function editEvent(idx) {
     const parsed = JSON.parse(e.action_param);
     document.getElementById('ev-saytime-mode').value = parsed.mode || 'overlay';
     document.getElementById('ev-param-text').value = parsed.dir || '';
+  } else if (e.action_type === 'toggle_event' && e.action_param.startsWith('{')) {
+    const parsed = JSON.parse(e.action_param);
+    let targetName = parsed.event_name || '';
+    if (!targetName && parsed.event_id) {
+      const found = currentEvents.find(ev => ev.id === parsed.event_id);
+      if (found) targetName = found.name;
+    }
+    document.getElementById('ev-param-select').value = targetName;
+    document.getElementById('ev-toggle-state').value = parsed.enabled ? 'true' : 'false';
   } else {
     document.getElementById('ev-param-text').value = e.action_param;
   }
@@ -584,11 +592,6 @@ async function saveEvent() {
     actionParam = document.getElementById('ev-param-select').value;
   } else if (at === 'toggle_announcements') {
     actionParam = document.getElementById('ev-toggle-state').value;
-  } else if (at === 'toggle_event') {
-    actionParam = JSON.stringify({
-      event_id: parseInt(document.getElementById('ev-param-select').value) || 0,
-      enabled: document.getElementById('ev-toggle-state').value === 'true'
-    });
   } else if (at === 'set_separation') {
     const sepObj = {
       rotation_name: document.getElementById('ev-sep-rot').value,
@@ -619,6 +622,11 @@ async function saveEvent() {
       trim_end: document.getElementById('ev-sil-end').checked,
     threshold_db: parseInt(document.getElementById('ev-sil-db').value) || -50
   });
+  } else if (at === 'toggle_event') {
+    actionParam = JSON.stringify({
+      event_name: document.getElementById('ev-param-select').value,
+      enabled: document.getElementById('ev-toggle-state').value === 'true'
+    });
   } else {
     actionParam = document.getElementById('ev-param-text').value.trim();
   }
