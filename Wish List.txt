@@ -32,3 +32,5 @@ X - Scripts: GetWeather.example.ps1 and GetWeatherAlerts.example.ps1
 
 History amount selectable, 25, 50, 75, custom?
 Selectable Recent Event Execution Log date/time, days, hours, minutes?
+crossfading between songs
+

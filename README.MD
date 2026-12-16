@@ -11,7 +11,7 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Supports `Least Recently Played`, `Least Played`, `Random`, and **Custom SQL** selection rules.
   - Configurable separation timers (`Minutes`, `Hours`, `Days`, `Weeks`) for **Artist** (including optional multi-artist tag splitting), **Song Title** (prevents covers/remixes from clustering), and **Exact Track (Artist + Title)**.
   - Multi-tier fallback ladder prevents dead air even if strict separation timers block every candidate.
-- **Audio Playback & Silence Trimming (`ffplay`):**
+- **Audio Playback & Silence Trimming (`ffmpeg` or `mpv`):**
   - Routes audio to any OS sound card or Virtual Audio Cable (`SDL_AUDIO_DEVICE_NAME`).
   - Live volume control (`0–100%`) persisted across restarts, seamless mid-track Pause/Resume, and visual end-of-track countdown warnings (progress bar and remaining time turn red in the final 10% / 15 seconds).
   - Optional real-time **Start Silence** and **End Silence** trimming (`silenceremove`) with adjustable dB threshold.
@@ -31,7 +31,9 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
 ## Prerequisites
 
 - **Go 1.21+** (only required to build from source)
-- **FFmpeg / FFplay (`ffplay` & `ffprobe`)** installed and available on your system `PATH`
+- **FFmpeg / FFprobe (`ffmpeg` & `ffprobe`)** installed and available on your system `PATH`
+- Alternative to **FFmpeg / FFprobe** is **mpv (`mpv`)** installed and available on your system `PATH`
+- **Windows Audio Note:** Windows defaults to automatically lowering application volume when multiple audio or speech streams play simultaneously. To prevent Windows Volume Mixer from dropping `ffplay.exe` volume during DJ voiceovers or announcements, open **`mmsys.cpl`** (`Win + R` -> `mmsys.cpl`), go to the **Communications** tab, select **Do nothing**, and click **Apply**.
 
 ---
 

@@ -2,23 +2,23 @@ package main
 
 import (
 	"database/sql"
+	"embed"
 	"encoding/json"
-    _ "embed"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"strconv"
 )
 
-//go:embed index.html
-var indexHTML []byte
+//go:embed web
+var webAssets embed.FS
 
 func startWebServer(db *sql.DB, engine *PlayerEngine, port int, shutdownCh chan struct{}) {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(indexHTML)
-	})
+	// Serve index.html, style.css, and app.js directly from embedded web/ folder
+	webRoot, _ := fs.Sub(webAssets, "web")
+	mux.Handle("/", http.FileServer(http.FS(webRoot)))
 
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

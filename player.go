@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-    "strings"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -101,7 +101,6 @@ func pickTrackForStep(db *sql.DB, step RotationStep) (id int, path, artist, titl
 	splitMulti := loadConfig("config.json").SplitMultiArtists
 	blockedArtists := getRecentlyPlayedArtists(db, step.ArtistRepeatMin, splitMulti)
 
-	// 0. Custom SQL Mode: User supplies a SELECT returning (id, file_path, artist, title, duration_sec)
 	if step.SelectionMode == "custom_sql" && strings.TrimSpace(step.CustomSQL) != "" {
 		rows, qErr := db.Query(step.CustomSQL)
 		if qErr != nil {
@@ -115,7 +114,6 @@ func pickTrackForStep(db *sql.DB, step RotationStep) (id int, path, artist, titl
 				if rows.Scan(&cID, &cPath, &cArtist, &cTitle, &cDur) != nil {
 					continue
 				}
-				// Verify track is enabled and passes Title + Artist+Title repeat windows
 				var ok int
 				errCheck := db.QueryRow(`
 					SELECT 1 FROM tracks
@@ -135,7 +133,6 @@ func pickTrackForStep(db *sql.DB, step RotationStep) (id int, path, artist, titl
 				if errCheck != nil {
 					continue
 				}
-				// Verify multi-artist separation
 				conflict := false
 				for _, a := range extractArtists(cArtist, splitMulti) {
 					if blockedArtists[a] {
@@ -161,8 +158,6 @@ func pickTrackForStep(db *sql.DB, step RotationStep) (id int, path, artist, titl
 	splitMulti = loadConfig("config.json").SplitMultiArtists
 	blockedArtists = getRecentlyPlayedArtists(db, step.ArtistRepeatMin, splitMulti)
 
-	// 1. Primary Query: Enforce exact Artist+Title separation and Song Title separation in SQL,
-	//    pulling top 30 candidates so Go can filter multi-artist collisions cleanly.
 	query := fmt.Sprintf(`
 		SELECT id, file_path, artist, title, duration_sec FROM tracks
 		WHERE enabled = 1
@@ -203,11 +198,9 @@ func pickTrackForStep(db *sql.DB, step RotationStep) (id int, path, artist, titl
 		}
 	}
 
-	// 2. Fallback 1: Same category, ignoring repeat timers
 	fallback := fmt.Sprintf(`SELECT id, file_path, artist, title, duration_sec FROM tracks WHERE enabled = 1 AND category_id = ? %s LIMIT 1`, orderClause)
 	err = db.QueryRow(fallback, step.CategoryID).Scan(&id, &path, &artist, &title, &duration)
 
-	// 3. Fallback 2: Category is empty, pick ANY enabled track in the database
 	if err == sql.ErrNoRows {
 		anyTrack := fmt.Sprintf(`SELECT id, file_path, artist, title, duration_sec FROM tracks WHERE enabled = 1 %s LIMIT 1`, orderClause)
 		err = db.QueryRow(anyTrack).Scan(&id, &path, &artist, &title, &duration)
@@ -281,45 +274,13 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 		appCfg := loadConfig("config.json")
 		preWav, preMode, duckVol := announcer.BuildPreAnnouncement(next, appCfg)
 
-		if preWav != "" {
-			if preMode == "overlay" {
-				// Start song ducked, play pre-announcement over intro in background, then restore volume
-				origVol := engine.GetVolume()
-				if origVol > duckVol {
-					engine.SetVolume(duckVol)
-				}
-				go func(wav string, restoreVol int, wasDucked bool) {
-					engine.PlayClips([]QueueItem{{FilePath: wav}}, deviceName, restoreVol)
-					if wasDucked && engine.GetState().IsPlaying && !engine.IsPaused() {
-						engine.SetVolume(restoreVol)
-					}
-				}(preWav, origVol, origVol > duckVol)
-			} else {
-				// "separate": play pre-announcement cleanly before song starts
-				engine.PlayClips([]QueueItem{{FilePath: preWav}}, deviceName, engine.GetVolume())
-			}
+		// 1. "separate" mode: play pre-announcement cleanly before the song starts
+		if preWav != "" && preMode != "overlay" {
+			engine.PlayClips([]QueueItem{{FilePath: preWav}}, deviceName, engine.GetMasterVolume())
+			preWav = ""
 		}
 
-        appCfg = loadConfig("config.json")
-        preWav, preMode, duckVol = announcer.BuildPreAnnouncement(next, appCfg)
-        engine.SetDuckVolume(0) // always start clean
-
-        if preWav != "" {
-            if preMode == "overlay" {
-                masterVol := engine.GetMasterVolume()
-                if masterVol > duckVol {
-                    engine.SetDuckVolume(duckVol)
-                }
-                go func(wav string, voiceVol int) {
-                    engine.PlayClips([]QueueItem{{FilePath: wav}}, deviceName, voiceVol)
-                    engine.SetDuckVolume(0) // restore master volume as soon as voice finishes
-                }(preWav, masterVol)
-            } else {
-                engine.PlayClips([]QueueItem{{FilePath: preWav}}, deviceName, engine.GetMasterVolume())
-            }
-        }
-
-		// 3. Update live NowPlayingState
+		// 2. Update live NowPlayingState
 		engine.mu.Lock()
 		engine.skipRequested = false
 		engine.current = NowPlayingState{
@@ -343,7 +304,7 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			_, _ = db.Exec(`UPDATE tracks SET play_count = play_count + 1, last_played = CURRENT_TIMESTAMP WHERE id = ?`, next.TrackID)
 		}
 
-		// Inner loop handles Pause / Resume seamlessly via -ss offset
+		// Inner loop handles Pause / Resume via SeekOffset; Volume & Ducking happen live inside the backend!
 		for {
 			if engine.IsPaused() {
 				time.Sleep(200 * time.Millisecond)
@@ -353,62 +314,51 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			engine.mu.Lock()
 			offset := engine.current.SeekOffset
 			engine.current.StartedAt = time.Now()
-            vol := engine.volume
-            if engine.duckVol > 0 {
-                vol = engine.duckVol
-            }
-			if vol <= 0 && !engine.current.IsPlaying {
-				vol = 100
-			}
-			engine.volChanged = false
+			backend := newAudioBackend(appCfg.PlayerBackend)
+			engine.backend = backend
 			engine.mu.Unlock()
 
-			args := []string{"-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", strconv.Itoa(vol)}
+			silenceAF := ""
 			if next.TrackID > 0 {
-				if af := buildSilenceFilter(appCfg); af != "" {
-					args = append(args, "-af", af)
+				silenceAF = buildSilenceFilter(appCfg)
+			}
+
+			overlayPath := ""
+			var wavDur float64
+			if offset <= 0.5 && preWav != "" && preMode == "overlay" {
+				overlayPath = preWav
+				wavDur = probeDuration(preWav)
+				if wavDur <= 0 {
+					wavDur = 4.0
 				}
+				preWav = "" // consume overlay so pause/resume doesn't replay it
 			}
-
-			if offset > 0.5 {
-				args = append(args, "-ss", fmt.Sprintf("%.2f", offset))
-			}
-			args = append(args, next.FilePath)
-
-			cmd := exec.Command("ffplay", args...)
-			if deviceName != "" {
-				cmd.Env = append(os.Environ(), "SDL_AUDIO_DEVICE_NAME="+deviceName)
+			if err := backend.Play(next.FilePath, offset, silenceAF, overlayPath, wavDur, duckVol, deviceName, engine.GetEffectiveVolume); err != nil {
+				fmt.Printf("[Playback Error] %v\n", err)
 			}
 
 			engine.mu.Lock()
-			engine.activeCmd = cmd
-			engine.mu.Unlock()
-
-			_ = cmd.Run()
-
-			engine.mu.Lock()
-			engine.activeCmd = nil
+			engine.backend = nil
 			wasPaused := engine.paused
-			wasVolChange := engine.volChanged
-			engine.volChanged = false
+			wasStopped := !engine.current.IsPlaying
 			engine.mu.Unlock()
 
-			if !wasPaused && !wasVolChange {
+			if wasStopped || !wasPaused {
 				break
 			}
 		}
 
 		engine.mu.Lock()
 		engine.current.IsPlaying = false
-        engine.duckVol = 0
+		engine.duckVol = -1
 		engine.mu.Unlock()
 
 		if postWav := announcer.BuildPostAnnouncement(next, appCfg); postWav != "" {
-			engine.PlayClips([]QueueItem{{FilePath: postWav}}, deviceName, engine.GetVolume())
+			engine.PlayClips([]QueueItem{{FilePath: postWav}}, deviceName, engine.GetMasterVolume())
 		}
 	}
 }
-// Helper for standalone files injected by event scripts that aren't in SQLite
+
 func probeDuration(path string) float64 {
 	cmd := exec.Command("ffprobe", "-v", "quiet", "-print_format", "json", "-show_format", path)
 	out, err := cmd.Output()
@@ -422,3 +372,4 @@ func probeDuration(path string) float64 {
 	}
 	return 0
 }
+

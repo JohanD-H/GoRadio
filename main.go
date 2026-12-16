@@ -98,7 +98,7 @@ func main() {
 	// Start playback if -play was passed OR if auto_play is enabled (and we aren't just running a CLI scan/clean)
 	shouldPlay := *play || (cfg.AutoPlay && *scanPath == "" && !*clean)
 	if shouldPlay {
-		engine := &PlayerEngine{volume: cfg.Volume}
+		engine := &PlayerEngine{volume: cfg.Volume, duckVol: -1}
 		shutdownCh := make(chan struct{})
 
 		go startEventScheduler(db, engine)

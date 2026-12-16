@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>GoRadio</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<div class="nav">
+  <button id="btn-live" class="active" onclick="showTab('live')">Live &amp; Queue</button>
+  <button id="btn-rotations" onclick="showTab('rotations')">Rotations</button>
+  <button id="btn-events" onclick="showTab('events')">Events</button>
+  <button id="btn-stats" onclick="showTab('stats')">History &amp; Top</button>
+  <button id="btn-tracks" onclick="showTab('tracks')">Tracks</button>
+  <button id="btn-settings" onclick="showTab('settings')">Settings</button>
+</div>
+
+<!-- TAB 1: LIVE & QUEUE -->
+<div id="tab-live" class="tab active">
+  <div class="card">
+    <h2>On Air <span id="np-cat" class="badge">-</span> <span id="np-paused" class="badge" style="display:none;color:#fbbc04;">PAUSED</span></h2>
+    <div id="np-title" class="now-title">Stopped</div>
+    <div id="np-artist" class="now-artist">-</div>
+    <div id="np-bar-wrap" style="width:100%; height:14px; background:linear-gradient(90deg, #2d323b 0%, #2d323b 90%, #4a2024 90%, #4a2024 100%); border-radius:6px; overflow:hidden; margin:12px 0 6px 0; border:1px solid #3b424e;">
+      <div id="np-bar-fill" style="width:0%; height:100%; background:#8ab4f8; transition: width 0.4s linear, background-color 0.3s ease;"></div>
+    </div>
+    <div class="time-row">
+      <span id="np-elapsed">0:00</span>
+      <span id="np-remaining">-0:00</span>
+    </div>
+    <div style="margin-top: 12px; display: flex; gap: 8px; align-items: center;">
+      <button id="btn-pause" onclick="togglePause()">Pause</button>
+      <button class="primary" onclick="post('/api/skip')">Skip Track</button>
+      <button onclick="post('/api/queue/clear')">Clear Priority Queue</button>
+      <span style="margin-left:auto; display:flex; align-items:center; gap:6px;">
+        <label for="vol-slider">Vol:</label>
+        <input id="vol-slider" type="range" min="0" max="100" value="100"
+           oninput="onVolumeInput(this.value)" onchange="commitVolume(this.value)">
+        <span id="vol-label" style="width:36px;">100%</span>
+      </span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Upcoming Priority Queue</h2>
+    <table>
+      <thead><tr><th>#</th><th>Category</th><th>Artist</th><th>Title</th></tr></thead>
+      <tbody id="queue-body"><tr><td colspan="4">Queue empty (playing from rotation)</td></tr></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Library Search &amp; Play Next</h2>
+    <div class="row-form">
+      <input id="search-box" type="search" style="flex:1; min-width:220px;" placeholder="Search artist or title..." oninput="searchTracks()">
+      <select id="search-cat-filter" onchange="searchTracks()">
+        <option value="0">All Categories</option>
+      </select>
+    </div>
+    <table>
+      <thead><tr><th>Artist</th><th>Title</th><th>Category</th><th>Plays</th><th>Action</th></tr></thead>
+      <tbody id="search-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- TAB 2: ROTATIONS -->
+<div id="tab-rotations" class="tab">
+  <div class="card">
+    <h2>Rotations</h2>
+    <div class="row-form">
+      <input id="new-rot-name" type="text" placeholder="New rotation name (e.g. Daytime)">
+      <button class="primary" onclick="createRotation()">Create Rotation</button>
+    </div>
+    <table>
+      <thead><tr><th>Name</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody id="rotations-body"></tbody>
+    </table>
+  </div>
+
+  <div class="card" id="steps-card" style="display:none;">
+    <h2>Steps for: <span id="selected-rot-name"></span></h2>
+    <div class="row-form">
+      <label>Order:</label>
+      <input id="step-order" type="number" value="1" style="width:55px;">
+      <select id="step-cat"></select>
+      <select id="step-mode" onchange="toggleCustomSQLBox()">
+        <option value="least_recently_played">Least Recently Played</option>
+        <option value="least_played">Least Played</option>
+        <option value="random">Random</option>
+        <option value="custom_sql">Custom SQL Query</option>
+      </select>
+    </div>
+    <div class="row-form">
+      <label>Artist Sep:</label>
+      <input id="step-art-val" type="number" value="60" style="width:60px;">
+      <select id="step-art-unit">
+        <option value="1" selected>Minutes</option>
+        <option value="60">Hours</option>
+        <option value="1440">Days</option>
+        <option value="10080">Weeks</option>
+      </select>
+      <label>Title Sep:</label>
+      <input id="step-title-val" type="number" value="2" style="width:60px;">
+      <select id="step-title-unit">
+        <option value="1">Minutes</option>
+        <option value="60" selected>Hours</option>
+        <option value="1440">Days</option>
+        <option value="10080">Weeks</option>
+      </select>
+      <label>Track Sep:</label>
+      <input id="step-trk-val" type="number" value="1" style="width:60px;">
+      <select id="step-trk-unit">
+        <option value="1">Minutes</option>
+        <option value="60">Hours</option>
+        <option value="1440" selected>Days</option>
+        <option value="10080">Weeks</option>
+      </select>
+      <button id="btn-save-step" class="primary" onclick="saveStep()">Add Step</button>
+      <button id="btn-cancel-step" style="display:none;" onclick="cancelEditStep()">Cancel</button>
+    </div>
+        <div id="custom-sql-box" style="display:none; margin-bottom:12px; padding:10px; background:#121417; border:1px solid #3b424e; border-radius:6px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <strong>Custom SQL Query (must return: <code>id, file_path, artist, title, duration_sec</code>)</strong>
+        <div>
+          <button type="button" onclick="insertSQLExample()">Load Example</button>
+          <button type="button" onclick="testCustomSQL()">Test SQL</button>
+        </div>
+      </div>
+      <textarea id="step-custom-sql" rows="3" placeholder="SELECT id, file_path, artist, title, duration_sec FROM tracks WHERE enabled = 1 AND play_count = 0 ORDER BY RANDOM() LIMIT 30"></textarea>
+      <div style="font-size:0.82rem; color:#b0b3b8; margin-top:6px;">
+        <strong>Reference Example (Never-played tracks under 4 minutes, or join categories):</strong><br>
+        <code>SELECT t.id, t.file_path, t.artist, t.title, t.duration_sec FROM tracks t JOIN categories c ON t.category_id = c.id WHERE t.enabled = 1 AND c.name = 'Normal' AND t.duration_sec BETWEEN 120 AND 240 ORDER BY t.last_played ASC NULLS FIRST, RANDOM() LIMIT 30</code>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th>Order</th><th>Category</th><th>Rule</th><th>Artist Sep</th><th>Title Sep</th><th>Track Sep</th><th>Actions</th></tr></thead>
+      <tbody id="steps-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- TAB 3: EVENTS -->
+<div id="tab-events" class="tab">
+  <div class="card">
+    <h2>Scheduled Events</h2>
+    <div class="row-form">
+      <input id="ev-name" type="text" style="width:200px;" placeholder="Event Name (e.g. Top of Hour)">
+      <select id="ev-sched-type" onchange="updateEventFormUI()">
+        <option value="hourly">Hourly (at :MM)</option>
+        <option value="interval">Every X Minutes</option>
+        <option value="daily" selected>Daily (at HH:MM)</option>
+        <option value="weekly">Weekly (Days + Time)</option>
+        <option value="monthly_first">1st Day of Month</option>
+        <option value="monthly_last">Last Day of Month</option>
+        <option value="yearly">Yearly (Date + Time)</option>
+        <option value="yearly">Yearly (MM-DD + Time)</option>
+        <option value="nth_weekday">Nth Weekday of Month</option>
+      </select>
+      <span id="sched-days-wrap" style="display:none;">
+        <label><input type="checkbox" class="ev-day" value="Sun">Sun</label>
+        <label><input type="checkbox" class="ev-day" value="Mon">Mon</label>
+        <label><input type="checkbox" class="ev-day" value="Tue">Tue</label>
+        <label><input type="checkbox" class="ev-day" value="Wed">Wed</label>
+        <label><input type="checkbox" class="ev-day" value="Thu">Thu</label>
+        <label><input type="checkbox" class="ev-day" value="Fri">Fri</label>
+        <label><input type="checkbox" class="ev-day" value="Sat">Sat</label>
+      </span>
+      <input id="ev-sched-date" type="text" style="display:none; width:85px;" placeholder="MM-DD (12-25)">
+            <span id="sched-nth-wrap" style="display:none;">
+        <select id="ev-nth-num">
+          <option value="1">1st</option>
+          <option value="2">2nd</option>
+          <option value="3">3rd</option>
+          <option value="4">4th</option>
+          <option value="-1">Last</option>
+        </select>
+        <select id="ev-nth-day">
+          <option value="Sun">Sunday</option>
+          <option value="Mon">Monday</option>
+          <option value="Tue">Tuesday</option>
+          <option value="Wed">Wednesday</option>
+          <option value="Thu">Thursday</option>
+          <option value="Fri">Friday</option>
+          <option value="Sat">Saturday</option>
+        </select>
+        <span>of</span>
+        <select id="ev-nth-month">
+          <option value="1">January</option><option value="2">February</option>
+          <option value="3">March</option><option value="4">April</option>
+          <option value="5">May</option><option value="6">June</option>
+          <option value="7">July</option><option value="8">August</option>
+          <option value="9">September</option><option value="10">October</option>
+          <option value="11">November</option><option value="12">December</option>
+        </select>
+      </span>
+      <input id="ev-sched-val" type="text" style="width:110px;" placeholder="HH:MM (14:30)">
+    </div>
+
+    <div class="row-form">
+      <select id="ev-action-type" onchange="updateEventFormUI()">
+        <option value="clean_missing">Clean Missing Tracks</option>
+        <option value="play_category">Play Track from Category</option>
+        <option value="say_time">Say Current Time</option>
+        <option value="scan_folder">Scan Music Folder</option>
+        <option value="script">Run External Script</option>
+        <option value="set_separation">Set Rotation Separation</option>
+        <option value="set_silence">Set Silence Trimming</option>
+        <option value="set_volume">Set Volume (0-100%)</option>
+        <option value="skip_track">Skip Current Track</option>
+        <option value="switch_rotation">Switch Active Rotation</option>
+        <option value="toggle_announcements">Enable / Disable Announcements</option>
+        <option value="toggle_event">Enable / Disable Event</option>
+      </select>
+      <input id="ev-param-text" type="text" style="width:260px;" placeholder="Script path...">
+      <button id="btn-ev-browse" type="button" onclick="browseEventParam()">Browse...</button>
+      <select id="ev-saytime-mode" style="display:none;">
+        <option value="overlay">Overlay (Lower Music Volume)</option>
+        <option value="pause">Pause Song, Say Time, Resume</option>
+        <option value="queue">Queue After Current Song</option>
+      </select>
+      <select id="ev-param-select" style="display:none; min-width:200px;"></select>
+      <select id="ev-toggle-state" style="display:none;">
+        <option value="true">Enable Event</option>
+        <option value="false">Disable Event</option>
+      </select>
+      <input id="ev-scan-cat" type="text" style="display:none; width:140px;" placeholder="Category (optional)">
+      <span id="ev-sep-box" style="display:none; gap:6px; align-items:center;">
+        <select id="ev-sep-rot"><option value="">Active Rotation</option></select>
+        <select id="ev-sep-cat"><option value="">All Categories</option></select>
+        <label>Art(m):</label><input id="ev-sep-art" type="number" style="width:55px;" placeholder="-">
+        <label>Title(m):</label><input id="ev-sep-tit" type="number" style="width:55px;" placeholder="-">
+        <label>Track(m):</label><input id="ev-sep-trk" type="number" style="width:55px;" placeholder="-">
+      </span>
+      <span id="ev-silence-box" style="display:none; gap:8px; align-items:center;">
+        <label><input id="ev-sil-start" type="checkbox"> Start Silence</label>
+        <label><input id="ev-sil-end" type="checkbox"> End Silence</label>
+        <label>dB:</label><input id="ev-sil-db" type="number" min="-80" max="-10" value="-50" style="width:60px;">
+      </span>
+      <label><input id="ev-enabled" type="checkbox" checked> Enabled</label>
+      <button id="btn-save-ev" class="primary" onclick="saveEvent()">Add Event</button>
+      <button id="btn-cancel-ev" style="display:none;" onclick="cancelEditEvent()">Cancel</button>
+    </div>
+
+    <table>
+      <thead><tr><th>Enabled</th><th>Schedule</th><th>Name</th><th>Action</th><th>Details</th><th>Actions</th></tr></thead>
+      <tbody id="events-body"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Recent Event Execution Log <button style="float:right;" onclick="loadEvents()">Refresh</button></h2>
+    <table>
+      <thead><tr><th>Time</th><th>Event</th><th>Status</th><th>Details</th></tr></thead>
+      <tbody id="event-logs-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- TAB 4: HISTORY & TOP -->
+<div id="tab-stats" class="tab">
+  <div class="card">
+    <h2>Recently Played (Last 50)</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Category</th><th>Artist</th><th>Title</th></tr></thead>
+      <tbody id="history-body"></tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>Most Played Tracks</h2>
+    <table>
+      <thead><tr><th>Plays</th><th>Category</th><th>Artist</th><th>Title</th></tr></thead>
+      <tbody id="top-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- TAB 5: TRACK MANAGER -->
+<div id="tab-tracks" class="tab">
+  <div class="card">
+    <h2>Scan Music Folder <span id="scan-badge" class="badge" style="display:none;color:#fbbc04;">SCANNING...</span></h2>
+    <div class="row-form">
+      <input id="scan-dir" type="text" style="width:280px;" placeholder="Folder path (e.g. C:/Music/Jingle)">
+      <button type="button" onclick="openBrowser('scan-dir', true)">Browse...</button>
+      <select id="scan-cat-select" onchange="toggleScanNewCat()">
+        <option value="">Auto-detect from subfolder</option>
+        <option value="__new__">+ New Category...</option>
+      </select>
+      <input id="scan-cat-new" type="text" style="display:none; width:150px;" placeholder="New category name">
+      <label><input id="scan-clean" type="checkbox"> Clean Missing First</label>
+      <button id="btn-scan" class="primary" onclick="startWebScan()">Start Scan</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Categories &amp; Track Manager</h2>
+    <div class="row-form">
+      <input id="new-cat-name" type="text" placeholder="New category (e.g. Jingles)">
+      <button onclick="createCategory()">Add Category</button>
+    </div>
+    <div id="cat-list-bar" class="row-form" style="gap: 8px;"></div>
+    <div class="row-form">
+      <input id="mgr-search" type="search" placeholder="Filter artist/title..." oninput="loadManagedTracks(1)">
+      <select id="mgr-cat-filter" onchange="loadManagedTracks(1)">
+        <option value="0">All Categories</option>
+      </select>
+      <span style="margin-left:auto;">Bulk Move To:</span>
+      <select id="bulk-cat-target"></select>
+      <button class="primary" onclick="bulkMoveTracks()">Move Selected</button>
+    </div>
+    <div class="row-form" style="justify-content: space-between; margin-top: 8px;">
+      <span id="mgr-status" class="badge">0 - 0 / 0</span>
+      <div>
+        <button id="btn-prev-page" onclick="changePage(-1)">&laquo; Prev</button>
+        <button id="btn-next-page" onclick="changePage(1)">Next &raquo;</button>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:30px;"><input type="checkbox" id="select-all-tracks" onclick="toggleSelectAll(this)"></th>
+          <th>Artist</th><th>Title</th><th>Category</th><th>Enabled</th><th>Plays</th>
+        </tr>
+      </thead>
+      <tbody id="mgr-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- TAB 6: SETTINGS -->
+<div id="tab-settings" class="tab">
+  <div class="card" onchange="markSettingsDirty()">
+    <h2>Station Settings (config.json - restart to apply audio/port changes)</h2>
+    <div class="row-form">
+      <label>Audio Device:</label>
+      <select id="cfg-device" style="min-width:260px;"><option value="">Default OS Output</option></select>
+      <label>Web Port:</label>
+      <input id="cfg-port" type="number" style="width:80px;">
+      <label><input id="cfg-autoplay" type="checkbox"> Auto-Play on Launch</label>
+      <label><input id="cfg-split-artists" type="checkbox"> Split Multi-Artist Tags</label>
+      <div class="row-form">
+        <label><input id="cfg-trim-start" type="checkbox"> Skip Start Silence</label>
+        <label><input id="cfg-trim-end" type="checkbox"> Skip End Silence</label>
+        <label title="Audio quieter than this dB level is treated as silence (default: -50 dB)">Silence Threshold (dB):</label>
+        <input id="cfg-trim-db" type="number" min="-80" max="-10" value="-50" style="width:65px;">
+      </div>
+    </div>
+    <div class="row-form">
+      <label>SayTime Folder:</label>
+      <input id="cfg-saytime" type="text" style="width:180px;" placeholder="./SayTime">
+      <button type="button" onclick="openBrowser('cfg-saytime', true)">Browse...</button>
+    </div>
+    <div class="row-form">
+      <label>TTS Program (blank = OS built-in):</label>
+      <input id="cfg-tts-bin" type="text" style="width:240px;" placeholder="e.g. bin\balcon.exe" onchange="refreshTTSVoices()">
+      <button type="button" onclick="openBrowser('cfg-tts-bin', false)">Browse...</button>
+      <button type="button" onclick="applyBalconPreset()" title="Fill standard Balabolka CLI arguments">Use Balabolka Preset</button>
+    </div>
+    <div class="row-form">
+      <label>TTS Voice:</label>
+      <select id="cfg-tts-voice" style="min-width:220px;"><option value="">OS Default Voice</option></select>
+      <button type="button" onclick="refreshTTSVoices()">Refresh Voices</button>
+      <button type="button" onclick="testTTS()">Test Voice</button>
+    </div>
+    <div class="row-form">
+      <label title="Available placeholders: %voice%, %text%, %out%">TTS Arguments:</label>
+      <input id="cfg-tts-args" type="text" style="flex:1; min-width:320px;"
+             title='Placeholders: %voice% = selected voice, %text% = announcement text, %out% = output .wav file'
+             placeholder='-n "%voice%" -t "%text%" -w "%out%"'>
+      <span class="badge" title='Copyable placeholders: %voice%  %text%  %out%'>Tokens: %voice% %text% %out%</span>
+    </div>
+    <label>Audio Engine:
+      <select id="cfg-backend" onchange="markSettingsDirty()">
+        <option value="ffmpeg">FFmpeg (Built-in PCM - Recommended)</option>
+        <option value="mpv">MPV (External IPC)</option>
+      </select>
+    </label>
+    <button class="primary" onclick="saveSettings()">Save Station Settings</button>
+    <button class="danger" style="float:right;" onclick="shutdownServer()">Shutdown Server</button>
+    <span id="cfg-dirty-badge" class="badge" style="display:none; color:#fbbc04; margin-left:8px;">Unsaved changes</span>
+  </div>
+
+  <div class="card" onchange="markAnnouncementsDirty()">
+    <h2>DJ Voice Announcements (announcements.json)</h2>
+    <div class="row-form">
+      <label><input id="ann-enabled" type="checkbox"> Enable Announcements</label>
+      <label>Order:</label>
+      <select id="ann-sel-mode"><option value="random">Random</option><option value="sequential">Sequential</option></select>
+      <label>Style:</label>
+      <select id="ann-play-mode"><option value="overlay">Overlay Song Intro</option><option value="separate">Separate (Before / After Song)</option></select>
+      <label>Duck Vol %:</label>
+      <input id="ann-duck" type="number" value="25" style="width:60px;">
+    </div>
+    <div class="row-form">
+      <label>Pre Every N Songs (0=off):</label>
+      <input id="ann-pre-n" type="number" value="3" style="width:60px;">
+      <label>Post Every N Songs (0=off):</label>
+      <input id="ann-post-n" type="number" value="5" style="width:60px;">
+      <label><input id="ann-post-all" type="checkbox" checked> List All N Songs in %recent_tracks%</label>
+    </div>
+    <div class="row-form">
+      <label>Categories (comma-separated, blank = all):</label>
+      <input id="ann-cats" type="text" style="width:280px;" placeholder="Normal, Christmas">
+    </div>
+    <div style="margin-bottom:10px;">
+      <label>Pre-Announcement Templates (one per line - tokens: %artist%, %title%, %category%):</label>
+      <textarea id="ann-pre-list" rows="3"></textarea>
+    </div>
+    <div style="margin-bottom:10px;">
+      <label>Post-Announcement Templates (one per line - tokens: %recent_tracks%, %artist%, %title%):</label>
+      <textarea id="ann-post-list" rows="3"></textarea>
+    </div>
+    <button class="primary" onclick="saveAnnouncements()">Save Announcements</button>
+    <span id="ann-dirty-badge" class="badge" style="display:none; color:#fbbc04; margin-left:8px;">Unsaved changes</span>
+  </div>
+
+  <div class="card">
+    <h2>Backup &amp; Transfer Settings</h2>
+    <p style="font-size:0.9rem; color:#b0b3b8; margin-top:0;">
+      Export or import all Station Settings, DJ Announcements, Categories, Rotations, and Scheduled Events in a single portable JSON file.
+    </p>
+    <div class="row-form">
+      <button class="primary" type="button" onclick="window.location.href='/api/backup/export'">Export All Settings (.json)</button>
+      <input id="import-file" type="file" accept=".json" style="display:none;" onchange="importBackup(this)">
+      <button type="button" onclick="document.getElementById('import-file').click()">Import Settings (.json)</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- FILE & FOLDER BROWSER MODAL -->
+<div id="browser-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:999; align-items:center; justify-content:center;">
+  <div class="card" style="width:560px; max-width:92vw; max-height:80vh; display:flex; flex-direction:column;">
+    <h2 id="browser-title">Select File / Folder</h2>
+    <div class="row-form">
+      <button id="btn-browser-up" onclick="browseDir(browserParent)">&uarr; Up</button>
+      <input id="browser-current" type="text" readonly style="flex:1;">
+      <button id="btn-select-folder" class="primary" style="display:none;" onclick="selectCurrentFolder()">Select This Folder</button>
+    </div>
+    <div style="overflow-y:auto; flex:1; border:1px solid #2d323b; border-radius:5px; padding:6px;">
+      <table><tbody id="browser-list"></tbody></table>
+    </div>
+    <div style="margin-top:10px; text-align:right;">
+      <button onclick="closeBrowser()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

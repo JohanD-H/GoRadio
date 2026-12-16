@@ -214,7 +214,7 @@ func (a *Announcer) BuildPostAnnouncement(track QueueItem, appCfg AppConfig) str
 		return ""
 	}
 
-	text, err := expandTokens(tpl, track, nil)
+	text, err := expandTokens(tpl, track, snapshot)
 	if err != nil {
 		fmt.Printf("[TTS Skipped] %v\n", err)
 		return ""

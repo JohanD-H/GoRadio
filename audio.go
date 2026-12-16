@@ -2,34 +2,36 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 )
 
-func getAudioDevices() []string {
+func getAudioDevices() ([]string, error) {
 	var devices []string
 
-	if runtime.GOOS == "windows" {
-		psCmd := `Get-PnpDevice -Class AudioEndpoint -Status OK | Select-Object -ExpandProperty FriendlyName`
-		out, err := exec.Command("powershell", "-NoProfile", "-Command", psCmd).Output()
+	switch runtime.GOOS {
+	case "windows":
+		// {0.0.0.*} filters strictly for Playback (Render) endpoints, ignoring all capture devices
+		psCmd := `Get-PnpDevice -Class AudioEndpoint -Status OK | Where-Object { $_.InstanceId -like '*{0.0.0.*' } | Select-Object -ExpandProperty FriendlyName`
+		out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psCmd).Output()
 		if err != nil {
-			return devices
+			return nil, fmt.Errorf("powershell error: %w", err)
 		}
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			name := strings.TrimSpace(line)
-			if name == "" || strings.HasPrefix(name, "Microphone") || strings.HasPrefix(name, "Stereo Mix") || strings.HasPrefix(name, "Virtual Microphone") {
-				continue
+			if name := strings.TrimSpace(line); name != "" {
+				devices = append(devices, name)
 			}
-			devices = append(devices, name)
 		}
-		return devices
-	}
 
-	if runtime.GOOS == "linux" {
-		out, err := exec.Command("pactl", "list", "sinks").Output()
+	case "linux":
+		cmd := exec.Command("pactl", "list", "sinks")
+		// Force English output regardless of user system language
+		cmd.Env = append(os.Environ(), "LC_ALL=C")
+		out, err := cmd.Output()
 		if err != nil {
-			return devices
+			return nil, fmt.Errorf("pactl error: %w", err)
 		}
 		for _, line := range strings.Split(string(out), "\n") {
 			trimmed := strings.TrimSpace(line)
@@ -38,12 +40,17 @@ func getAudioDevices() []string {
 			}
 		}
 	}
-	return devices
+
+	return devices, nil
 }
 
 func listAudioDevices() {
 	fmt.Println("Available Audio Playback Devices:")
-	devs := getAudioDevices()
+	devs, err := getAudioDevices()
+	if err != nil {
+		fmt.Printf("  (Could not query devices: %v - using OS default output)\n", err)
+		return
+	}
 	if len(devs) == 0 {
 		fmt.Println("  (Using OS default output)")
 		return

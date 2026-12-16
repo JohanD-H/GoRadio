@@ -20,8 +20,8 @@ type AppConfig struct {
 	TrimStartSilence   bool   `json:"trim_start_silence"`
 	TrimEndSilence     bool   `json:"trim_end_silence"`
 	SilenceThresholdDB int    `json:"silence_threshold_db"`
+	PlayerBackend      string `json:"player_backend"` // "ffmpeg" or "mpv"
 }
-
 func loadConfig(path string) AppConfig {
 	cfg := AppConfig{
 		DBPath:             "radio.db",
@@ -44,6 +44,10 @@ func loadConfig(path string) AppConfig {
 	_ = json.Unmarshal(data, &cfg)
     if cfg.SilenceThresholdDB >= 0 { cfg.SilenceThresholdDB = -50 }
     
+    if cfg.PlayerBackend == "" {
+	   cfg.PlayerBackend = "ffmpeg"
+    }
+
 	return cfg
 }
 

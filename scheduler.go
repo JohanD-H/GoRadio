@@ -119,10 +119,6 @@ func startEventScheduler(db *sql.DB, engine *PlayerEngine) {
 				}
 			}(dueEvents)
 		}
-
-		for _, ev := range dueEvents {
-			go executeEvent(db, engine, ev)
-		}
 	}
 }
 
@@ -326,7 +322,7 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 		var opts struct {
 			Mode    string `json:"mode"`     // "queue", "pause", "overlay"
 			Dir     string `json:"dir"`      // optional folder override
-			DuckVol int    `json:"duck_vol"` // volume % for music during overlay (default 25)
+			DuckVol *int   `json:"duck_vol"` // volume % for music during overlay (default 25)
 		}
 		raw := strings.TrimSpace(ev.ActionParam)
 		if strings.HasPrefix(raw, "{") {
@@ -340,14 +336,14 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 		if opts.Dir == "" {
 			opts.Dir = loadConfig("config.json").SayTimeDir
 		}
-		if opts.DuckVol <= 0 {
-			opts.DuckVol = 25
+		duckTarget := 25
+		if opts.DuckVol != nil && *opts.DuckVol >= 0 {
+			duckTarget = *opts.DuckVol
 		}
 
 		cfg := loadConfig("config.json")
 		state := engine.GetState()
 
-		// For "queue" mode, announce when the current song ends; for "pause"/"overlay", announce right now
 		targetTime := time.Now()
 		if opts.Mode == "queue" && state.IsPlaying {
 			targetTime = targetTime.Add(time.Duration(state.RemainingSec) * time.Second)
@@ -365,7 +361,7 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 			if wasPlaying {
 				engine.Pause()
 			}
-			engine.PlayClips(items, cfg.AudioDevice, engine.GetVolume())
+			engine.PlayClips(items, cfg.AudioDevice, engine.GetMasterVolume())
 			if wasPlaying {
 				engine.Resume()
 			}
@@ -373,40 +369,40 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 
 		case "overlay":
 			masterVol := engine.GetMasterVolume()
-			if state.IsPlaying && !state.IsPaused && masterVol > opts.DuckVol {
-				engine.SetDuckVolume(opts.DuckVol)
+			if state.IsPlaying && !state.IsPaused && masterVol > duckTarget {
+				engine.SetDuckVolume(duckTarget)
 			}
 			engine.PlayClips(items, cfg.AudioDevice, masterVol)
-			engine.SetDuckVolume(0)
-			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Overlaid %s (ducked to %d%%)", targetTime.Format("15:04"), opts.DuckVol))
-
-        case "toggle_announcements":
-            enabled := strings.EqualFold(strings.TrimSpace(ev.ActionParam), "true")
-		    ann := loadAnnouncements("announcements.json")
-		    ann.Enabled = enabled
-		    saveAnnouncements("announcements.json", ann)
-		    stateStr := "Disabled"
-		    if enabled {
-                stateStr = "Enabled"
-		    }
-		    logEventRun(db, ev.Name, "OK", stateStr+" DJ Voice Announcements")
-
-	    case "set_separation":
-		    var upd ScriptSeparationUpdate
-		    if err := json.Unmarshal([]byte(strings.TrimSpace(ev.ActionParam)), &upd); err != nil {
-			    logEventRun(db, ev.Name, "ERROR", "Invalid separation JSON")
-			    return
-		    }
-		    if err := applySeparationUpdate(db, upd); err != nil {
-			    logEventRun(db, ev.Name, "ERROR", err.Error())
-		    } else {
-			    logEventRun(db, ev.Name, "OK", "Updated rotation separation timers")
-		    }
+			engine.SetDuckVolume(-1)
+			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Overlaid %s (ducked to %d%%)", targetTime.Format("15:04"), duckTarget))
 
 		default: // "queue"
 			engine.InsertTop(items)
 			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Queued %s after current track", targetTime.Format("15:04")))
-    	}
+		}
+
+	case "toggle_announcements":
+		enabled := strings.EqualFold(strings.TrimSpace(ev.ActionParam), "true")
+		ann := loadAnnouncements("announcements.json")
+		ann.Enabled = enabled
+		saveAnnouncements("announcements.json", ann)
+		stateStr := "Disabled"
+		if enabled {
+			stateStr = "Enabled"
+		}
+		logEventRun(db, ev.Name, "OK", stateStr+" DJ Voice Announcements")
+
+	case "set_separation":
+		var upd ScriptSeparationUpdate
+		if err := json.Unmarshal([]byte(strings.TrimSpace(ev.ActionParam)), &upd); err != nil {
+			logEventRun(db, ev.Name, "ERROR", "Invalid separation JSON")
+			return
+		}
+		if err := applySeparationUpdate(db, upd); err != nil {
+			logEventRun(db, ev.Name, "ERROR", err.Error())
+		} else {
+			logEventRun(db, ev.Name, "OK", "Updated rotation separation timers")
+		}
 
 	case "toggle_event":
 		var opts struct {
@@ -467,8 +463,8 @@ func runEventScript(db *sql.DB, engine *PlayerEngine, eventName, scriptPath stri
 	cmd.Stderr = &stderrBuf
 
 	out, err := cmd.Output()
-    logEventRun(db, eventName, "ERROR", strings.TrimSpace(stderrBuf.String()))
 	if err != nil {
+        logEventRun(db, eventName, "ERROR", strings.TrimSpace(stderrBuf.String()))
 		fmt.Printf("Event '%s' script error: %v | stderr: %s\n", eventName, err, strings.TrimSpace(stderrBuf.String()))
 		return
 	}

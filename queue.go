@@ -1,10 +1,7 @@
 package main
 
 import (
-    "fmt"
-	"os"
-	"os/exec"
-	"strconv"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -30,19 +27,18 @@ type NowPlayingState struct {
 	RemainingSec float64   `json:"remaining_sec"`
 	StartedAt    time.Time `json:"started_at"`
 	SeekOffset   float64   `json:"-"`
-    Volume       int       `json:"volume"`
+	Volume       int       `json:"volume"`
 }
 
 type PlayerEngine struct {
 	mu            sync.Mutex
 	priorityQueue []QueueItem
 	current       NowPlayingState
-	activeCmd     *exec.Cmd
+	backend       AudioBackend
 	paused        bool
 	skipRequested bool
-	volChanged    bool
 	volume        int
-	duckVol       int // > 0 when temporarily ducked for TTS/SayTime; 0 = normal master volume
+	duckVol       int // >= 0 when temporarily ducked (0 = mute); -1 = normal master volume
 }
 
 func (p *PlayerEngine) Stop() {
@@ -50,106 +46,9 @@ func (p *PlayerEngine) Stop() {
 	defer p.mu.Unlock()
 	p.paused = true
 	p.current.IsPlaying = false
-	if p.activeCmd != nil && p.activeCmd.Process != nil {
-		_ = p.activeCmd.Process.Kill()
+	if p.backend != nil {
+		p.backend.Stop()
 	}
-}
-
-func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) {
-	appCfg := loadConfig("config.json")
-	thresh := appCfg.SilenceThresholdDB
-	if thresh >= 0 {
-		thresh = -50
-	}
-
-	for _, item := range items {
-		args := []string{"-nodisp", "-autoexit", "-loglevel", "quiet", "-volume", strconv.Itoa(vol)}
-		if appCfg.TrimStartSilence {
-			args = append(args, "-af", fmt.Sprintf("silenceremove=start_periods=1:start_duration=0.05:start_threshold=%ddB", thresh))
-		}
-		args = append(args, item.FilePath)
-
-		cmd := exec.Command("ffplay", args...)
-		if deviceName != "" {
-			cmd.Env = append(os.Environ(), "SDL_AUDIO_DEVICE_NAME="+deviceName)
-		}
-		_ = cmd.Run()
-	}
-}
-
-func (p *PlayerEngine) GetVolume() int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.duckVol > 0 {
-		return p.duckVol
-	}
-	return p.volume
-}
-
-func (p *PlayerEngine) GetMasterVolume() int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.volume
-}
-
-// SetDuckVolume temporarily lowers playback volume without overwriting master volume or config.json
-func (p *PlayerEngine) SetDuckVolume(vol int) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.duckVol == vol {
-		return
-	}
-	p.duckVol = vol
-	if p.current.IsPlaying && !p.paused && p.activeCmd != nil && p.activeCmd.Process != nil {
-		elapsed := time.Since(p.current.StartedAt).Seconds()
-		p.current.SeekOffset += elapsed
-		p.volChanged = true
-		_ = p.activeCmd.Process.Kill()
-	}
-}
-
-func (p *PlayerEngine) SetVolume(vol int) {
-	if vol < 0 {
-		vol = 0
-	}
-	if vol > 100 {
-		vol = 100
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.volume = vol
-	p.current.Volume = vol
-
-	// If currently playing, snapshot position and restart ffplay cleanly at new volume
-	if p.current.IsPlaying && !p.paused {
-		p.current.SeekOffset += time.Since(p.current.StartedAt).Seconds()
-		p.volChanged = true
-		if p.activeCmd != nil && p.activeCmd.Process != nil {
-			_ = p.activeCmd.Process.Kill()
-		}
-	}
-}
-
-func (p *PlayerEngine) GetState() NowPlayingState {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	state := p.current
-	state.IsPaused = p.paused
-    state.Volume = p.volume
-
-	if state.IsPlaying && state.DurationSec > 0 {
-		if p.paused {
-			state.ElapsedSec = state.SeekOffset
-		} else {
-			state.ElapsedSec = state.SeekOffset + time.Since(state.StartedAt).Seconds()
-		}
-		state.RemainingSec = state.DurationSec - state.ElapsedSec
-		if state.RemainingSec < 0 {
-			state.RemainingSec = 0
-		}
-	}
-	return state
 }
 
 func (p *PlayerEngine) Pause() {
@@ -160,8 +59,8 @@ func (p *PlayerEngine) Pause() {
 	}
 	p.current.SeekOffset += time.Since(p.current.StartedAt).Seconds()
 	p.paused = true
-	if p.activeCmd != nil && p.activeCmd.Process != nil {
-		_ = p.activeCmd.Process.Kill()
+	if p.backend != nil {
+		p.backend.Stop()
 	}
 }
 
@@ -182,9 +81,88 @@ func (p *PlayerEngine) Skip() {
 	defer p.mu.Unlock()
 	p.paused = false
 	p.skipRequested = true
-	if p.activeCmd != nil && p.activeCmd.Process != nil {
-		_ = p.activeCmd.Process.Kill()
+	if p.backend != nil {
+		p.backend.Stop()
 	}
+}
+
+func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) {
+	appCfg := loadConfig("config.json")
+	thresh := appCfg.SilenceThresholdDB
+	if thresh >= 0 {
+		thresh = -50
+	}
+
+	b := newAudioBackend(appCfg.PlayerBackend)
+	for _, item := range items {
+		silenceAF := ""
+		if appCfg.TrimStartSilence {
+			silenceAF = fmt.Sprintf("silenceremove=start_periods=1:start_duration=0.05:start_threshold=%ddB", thresh)
+		}
+		_ = b.Play(item.FilePath, 0, silenceAF, "", 0, 100, deviceName, func() int { return vol })
+	}
+}
+
+func (p *PlayerEngine) GetVolume() int {
+	return p.GetEffectiveVolume()
+}
+
+func (p *PlayerEngine) GetMasterVolume() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.volume
+}
+
+func (p *PlayerEngine) GetEffectiveVolume() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.duckVol >= 0 && p.duckVol < p.volume {
+		return p.duckVol
+	}
+	return p.volume
+}
+
+// SetDuckVolume temporarily lowers playback volume (>= 0) without overwriting master volume.
+// Pass -1 to restore normal master volume.
+func (p *PlayerEngine) SetDuckVolume(vol int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.duckVol = vol
+}
+
+func (p *PlayerEngine) SetVolume(vol int) {
+	if vol < 0 {
+		vol = 0
+	}
+	if vol > 100 {
+		vol = 100
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.volume = vol
+	p.current.Volume = vol
+}
+
+func (p *PlayerEngine) GetState() NowPlayingState {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	state := p.current
+	state.IsPaused = p.paused
+	state.Volume = p.volume
+
+	if state.IsPlaying && state.DurationSec > 0 {
+		if p.paused {
+			state.ElapsedSec = state.SeekOffset
+		} else {
+			state.ElapsedSec = state.SeekOffset + time.Since(state.StartedAt).Seconds()
+		}
+		state.RemainingSec = state.DurationSec - state.ElapsedSec
+		if state.RemainingSec < 0 {
+			state.RemainingSec = 0
+		}
+	}
+	return state
 }
 
 func (p *PlayerEngine) InsertTop(items []QueueItem) {

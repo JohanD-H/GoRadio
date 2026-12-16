@@ -409,7 +409,7 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 	// Config: GET or POST update config.json
 	mux.HandleFunc("/api/config", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
-			var cfg AppConfig
+			cfg := loadConfig("config.json") // preserve fields not in the Settings form (like Volume)
 			if json.NewDecoder(r.Body).Decode(&cfg) == nil {
 				saveConfig("config.json", cfg)
 			}
@@ -480,10 +480,14 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 		w.WriteHeader(http.StatusOK)
 	})
 
-	// List OS audio output devices for the Settings dropdown
-	mux.HandleFunc("/api/devices", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, getAudioDevices())
-	})
+    // List OS audio output devices for the Settings dropdown
+    mux.HandleFunc("/api/devices", func(w http.ResponseWriter, r *http.Request) {
+        devs, _ := getAudioDevices()
+        if devs == nil {
+            devs = []string{}
+        }
+        writeJSON(w, devs)
+    })
 
 	// Recent Event Execution Logs (last 30)
 	mux.HandleFunc("/api/event-logs", func(w http.ResponseWriter, r *http.Request) {
@@ -503,12 +507,12 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 		writeJSON(w, list)
 	})
     
-    	mux.HandleFunc("/api/volume", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/volume", func(w http.ResponseWriter, r *http.Request) {
 		vol, err := strconv.Atoi(r.URL.Query().Get("val"))
 		if err == nil {
 			engine.SetVolume(vol)
 			cfg := loadConfig("config.json")
-			cfg.Volume = engine.GetVolume()
+			cfg.Volume = engine.GetMasterVolume()
 			saveConfig("config.json", cfg)
 		}
 		w.WriteHeader(http.StatusOK)
