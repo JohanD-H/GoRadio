@@ -11,8 +11,9 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Supports `Least Recently Played`, `Least Played`, `Random`, and **Custom SQL** selection rules.
   - Configurable separation timers (`Minutes`, `Hours`, `Days`, `Weeks`) for **Artist** (including optional multi-artist tag splitting), **Song Title** (prevents covers/remixes from clustering), and **Exact Track (Artist + Title)**.
   - Multi-tier fallback ladder prevents dead air even if strict separation timers block every candidate.
-- **Audio Playback & Silence Trimming (`ffmpeg` or `mpv`):**
-  - Routes audio to any OS sound card or Virtual Audio Cable (`SDL_AUDIO_DEVICE_NAME`).
+- **Audio Playback, Crossfading & Silence Trimming (`ffmpeg` or `mpv`):**
+  - Choose between the built-in **FFmpeg PCM** engine or **MPV (IPC)** backend, routing audio to any OS sound card or Virtual Audio Cable.
+  - Configurable **Crossfading** (`0–15s`) for smooth, gap-free transitions between songs while automatically bypassing short jingles and `Separate` spoken announcements.
   - Live volume control (`0–100%`) persisted across restarts, seamless mid-track Pause/Resume, and visual end-of-track countdown warnings (progress bar and remaining time turn red in the final 10% / 15 seconds).
   - Optional real-time **Start Silence** and **End Silence** trimming (`silenceremove`) with adjustable dB threshold.
 - **Flexible Event Scheduler:**
@@ -31,9 +32,9 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
 ## Prerequisites
 
 - **Go 1.21+** (only required to build from source)
-- **FFmpeg / FFprobe (`ffmpeg` & `ffprobe`)** installed and available on your system `PATH`
-- Alternative to **FFmpeg / FFprobe** is **mpv (`mpv`)** installed and available on your system `PATH`
-- **Windows Audio Note:** Windows defaults to automatically lowering application volume when multiple audio or speech streams play simultaneously. To prevent Windows Volume Mixer from dropping `ffplay.exe` volume during DJ voiceovers or announcements, open **`mmsys.cpl`** (`Win + R` -> `mmsys.cpl`), go to the **Communications** tab, select **Do nothing**, and click **Apply**.
+- **FFmpeg / FFprobe (`ffmpeg` & `ffprobe`)** installed and available on your system `PATH` (used for track duration probing, audio decoding, silence trimming, and TTS overlay mixing)
+- **MPV (`mpv`)** *(Optional)* — can be installed and selected in **Settings** as an alternative live-IPC audio playback backend
+- **Windows Audio Note:** Windows defaults to automatically lowering application volume when multiple audio or speech streams play simultaneously. To prevent Windows Volume Mixer from ducking `goradio.exe` or `mpv.exe` during DJ voiceovers or announcements, open **`mmsys.cpl`** (`Win + R` -> `mmsys.cpl`), go to the **Communications** tab, select **Do nothing**, and click **Apply**.
 
 ---
 
@@ -87,7 +88,7 @@ Open your browser to **`http://localhost:8080`** (or the port configured in `con
 
 GoRadio automatically generates its configuration files on first launch (see `config.example.json` and `announcements.example.json` for reference), and all settings can also be edited directly from the **Settings** tab in the Web UI:
 
-- **`config.json`**: Stores database path, audio output device, web port, auto-play behavior, multi-artist repeat splitting, master volume, `SayTime` folder path, TTS executable/arguments/voice, and silence trimming thresholds.
+- **`config.json`**: Stores database path, audio engine (`ffmpeg` or `mpv`), audio output device, crossfade duration, web port, auto-play behavior, multi-artist repeat splitting, master volume, `SayTime` folder path, TTS executable/arguments/voice, and silence trimming thresholds.
 - **`announcements.json`**: Stores DJ voice announcement templates, `Pre`/`Post` frequencies, category filters, and ducking volume.
 
 ### Supported Announcement Tokens
@@ -204,11 +205,11 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now goradio
 ```
 
-*(Using `KillSignal=SIGINT` ensures `sudo systemctl stop goradio` triggers GoRadio's graceful shutdown handler to stop `ffplay` and checkpoint SQLite cleanly.)*
+*(Using `KillSignal=SIGINT` ensures `sudo systemctl stop goradio` triggers GoRadio's graceful shutdown handler to stop active audio playback and checkpoint SQLite cleanly.)*
 
 ---
 
 ## Graceful Shutdown
 
-- **Terminal:** Press `Ctrl+C` to immediately stop `ffplay`, checkpoint SQLite WAL journals, and exit cleanly.
+- **Terminal:** Press `Ctrl+C` to immediately stop active audio playback, checkpoint SQLite WAL journals, and exit cleanly.
 - **Web UI:** Click **Shutdown Server** in the **Settings** tab.
