@@ -17,7 +17,7 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Live volume control (`0–100%`) persisted across restarts, seamless mid-track Pause/Resume, and visual end-of-track countdown warnings (progress bar and remaining time turn red in the final 10% / 15 seconds).
   - Optional real-time **Start Silence** and **End Silence** trimming (`silenceremove`) with adjustable dB threshold.
 - **Flexible Event Scheduler:**
-  - Supports `Every X Minutes`, `Hourly`, `Daily`, `Weekly` (multi-day), `1st Day of Month`, `Last Day of Month`, `Yearly (MM-DD)`, and `Nth Weekday of Month` (e.g., 1st Sunday of December).
+  - Supports `Every X Minutes`, `Hourly`, `Even Hours`, `Odd Hours`, `Daily`, `Weekly` (multi-day), `1st Day of Month`, `Last Day of Month`, `Yearly (MM-DD)`, and `Nth Weekday of Month` (e.g., 1st Sunday of December).
   - **Built-in Actions:** `Say Current Time` (`Overlay`, `Pause & Resume`, or `Queue` modes), `Play Track from Category`, `Switch Active Rotation`, `Enable / Disable Event`, `Enable / Disable Announcements`, `Set Rotation Separation`, `Set Silence Trimming`, `Scan Music Folder`, `Clean Missing Tracks`, `Set Volume`, and `Skip Current Track`.
   - **External Script Hooks:** Runs PowerShell (`.ps1`), Batch (`.bat`), or Bash (`.sh`) scripts and parses JSON responses to queue tracks, switch rotations, toggle events/announcements, or update separation rules.
 - **Text-to-Speech (TTS) DJ Announcements (`announcements.json`):**
@@ -121,7 +121,7 @@ Place your hourly and minute audio files in `./SayTime` (or configure a custom f
 
 ## External Event Script JSON Contract
 
-When a scheduled event executes an external PowerShell or Bash script, any JSON printed to `stdout` can control GoRadio dynamically:
+When a scheduled event executes an external PowerShell or Bash script (including optional CLI arguments such as `GetWeather.ps1 -Mode prepare`), GoRadio pipes the live playback state (`is_playing`, `remaining_sec`, `artist`, `title`, `category`) to the script's `stdin`, and parses any JSON printed to `stdout`:
 
 ```json
 {
@@ -159,7 +159,7 @@ To prevent network delays or TTS rendering from stalling playback at the top of 
 | :--- | :--- | :--- | :--- |
 | **`:45`** | Even Hours | `GetNprNews.example.ps1 -Mode prepare` | Downloads and loudness-normalizes the latest NPR hourly newscast ahead of time |
 | **`:45`** | Every Hour | `GetWeather-NOAA.example.ps1 -Mode prepare` *(or Open-Meteo)* | Fetches current conditions/forecast and renders `goradio_weather_ready.wav` |
-| **`:00`** | Odd Hours | `Invoke-TopOfTheHour.example.ps1 -IncludeNews` | Queues `Jingle` → `News` → `Jingle` → `Weather` → `Jingle` (with spoken offline fallback if stale) |
+| **`:00`** | Odd Hours | `Invoke-TopOfTheHour.example.ps1 -IncludeNews` | Queues `Jingle` → `News` → `Jingle` → `Weather` → `Jingle` (skips if >15 min remain on current track; plays offline fallback if stale) |
 | **`:00`** | Even Hours | `Invoke-TopOfTheHour.example.ps1` | Queues `Jingle` → `Weather` → `Jingle` |
 
 
