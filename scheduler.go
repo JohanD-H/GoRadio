@@ -464,11 +464,17 @@ func runEventScript(db *sql.DB, engine *PlayerEngine, eventName, scriptPath stri
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
+	parts := splitCommandArgs(strings.TrimSpace(scriptPath))
+	if len(parts) == 0 {
+		return
+	}
+
 	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" && strings.HasSuffix(strings.ToLower(scriptPath), ".ps1") {
-		cmd = exec.CommandContext(ctx, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath)
+	if runtime.GOOS == "windows" && strings.HasSuffix(strings.ToLower(parts[0]), ".ps1") {
+		psArgs := append([]string{"-NoProfile", "-ExecutionPolicy", "Bypass", "-File"}, parts...)
+		cmd = exec.CommandContext(ctx, "powershell", psArgs...)
 	} else {
-		cmd = exec.CommandContext(ctx, scriptPath)
+		cmd = exec.CommandContext(ctx, parts[0], parts[1:]...)
 	}
 
 	var stdoutBuf, stderrBuf bytes.Buffer

@@ -1,22 +1,25 @@
 # GoRadio Open-Meteo Weather Report Script (No API Key Required)
 param(
+    [ValidateSet("all", "prepare", "queue")]
+    [string]$Mode = "all",
     [double]$Lat = xx.xxxx,                 # Replace with your Latitude
     [double]$Lon = -yy.yyyy,                # Replace with your Longitude
     [string]$Voice = "....",                # Pick the TTS voice you want
     [string]$BalconPath = "$PSScriptRoot\..\bin\balcon.exe",
-    [string]$OutWav = "$env:TEMP\goradio_weather.wav"
+    [string]$ReadyWav = "$env:TEMP\goradio_weather_ready.wav",
+    [string]$FallbackText = "Sorry, the weather data was not retrieved."
 )
 
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 function Invoke-OpenMeteo($Uri) {
-    for ($attempt = 1; $attempt -le 2; $attempt++) {
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
         try {
-            return Invoke-RestMethod -Uri $Uri -TimeoutSec 35
+            return Invoke-RestMethod -Uri $Uri -TimeoutSec 25
         } catch {
-            if ($attempt -eq 2) { throw }
-            Start-Sleep -Seconds 2
+            if ($attempt -eq 3) { throw }
+            Start-Sleep -Seconds 3
         }
     }
 }
@@ -66,7 +69,34 @@ function Get-WmoDescription([int]$Code) {
     }
 }
 
-try {
+function Speak-TextToWav([string]$Text, [string]$TargetWav) {
+    $stamp = (Get-Date).ToString("yyyyMMdd_HHmmss_fff")
+    $tempTxt = "$env:TEMP\goradio_weather_$stamp.txt"
+    $tempWav = "$env:TEMP\goradio_weather_$stamp.wav"
+    [System.IO.File]::WriteAllText($tempTxt, $Text, [System.Text.Encoding]::UTF8)
+
+    try {
+        if (Test-Path $BalconPath) {
+            $proc = Start-Process -FilePath $BalconPath -ArgumentList @("-n", $Voice, "-f", $tempTxt, "-w", $tempWav) -NoNewWindow -PassThru
+            if (-not $proc.WaitForExit(30000)) {
+                $proc.Kill()
+                throw "balcon.exe timed out after 30 seconds"
+            }
+        } else {
+            Add-Type -AssemblyName System.Speech
+            $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+            try { $synth.SelectVoice($Voice) } catch {}
+            $synth.SetOutputToWaveFile($tempWav)
+            $synth.Speak($Text)
+            $synth.Dispose()
+        }
+        Move-Item -Path $tempWav -Destination $TargetWav -Force
+    } finally {
+        Remove-Item $tempTxt, $tempWav -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Build-WeatherAudio([string]$TargetWav) {
     # 1. Fetch Current Conditions, Hourly (for dewpoint & visibility), and 2-Day Daily Forecast
     $currentVars = "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m"
     $hourlyVars  = "dew_point_2m,visibility"
@@ -102,7 +132,6 @@ try {
         $descStr = Get-WmoDescription ([int]$cur.weather_code)
         $currentParts += "Currently$whenText, the temperature is $tempF degrees with $descStr."
 
-        # Apparent (Feels-Like) Temperature
         if ($null -ne $cur.apparent_temperature) {
             $feelsF = [math]::Round($cur.apparent_temperature)
             if ($feelsF -ne $tempF) {
@@ -110,7 +139,6 @@ try {
             }
         }
 
-        # Relative Humidity & Dewpoint (from current hour slot)
         if ($null -ne $cur.relative_humidity_2m -and $cur.relative_humidity_2m -gt 0) {
             $hum = [math]::Round($cur.relative_humidity_2m)
             $currentParts += "Relative humidity is $hum percent."
@@ -120,7 +148,6 @@ try {
             $currentParts += "Dewpoint is $dewF degrees."
         }
 
-        # Wind Direction, Speed, and Gusts
         $windMph = if ($null -ne $cur.wind_speed_10m) { [math]::Round($cur.wind_speed_10m) } else { 0 }
         $gustMph = if ($null -ne $cur.wind_gusts_10m) { [math]::Round($cur.wind_gusts_10m) } else { 0 }
 
@@ -136,7 +163,6 @@ try {
             $currentParts += "$windSentence."
         }
 
-        # Sea-Level Barometric Pressure (hPa -> inHg)
         if ($null -ne $cur.pressure_msl -and $cur.pressure_msl -gt 0) {
             $inHg = [math]::Round($cur.pressure_msl * 0.02953, 2)
             if ($inHg -gt 0) {
@@ -144,7 +170,6 @@ try {
             }
         }
 
-        # Visibility (Meters -> Miles, capped at 10 miles like NWS)
         if ($null -ne $data.hourly.visibility -and $data.hourly.visibility.Count -gt 0) {
             $visMeters = $data.hourly.visibility[0]
             if ($null -ne $visMeters -and $visMeters -gt 0) {
@@ -188,39 +213,56 @@ try {
     }
 
     $fullScript = (@($currentParts + $forecastParts) -join " ").Trim()
-
-    # Phonetic TTS pronunciation fixes for SAPI5 voices
     $fullScript = $fullScript -replace '\bwinds\b', 'winneds'
     $fullScript = $fullScript -replace '\bwind\b', 'winned'
 
-    # 4. Synthesize speech via temp text file into a unique timestamped WAV
-    $stamp   = (Get-Date).ToString("yyyyMMdd_HHmmss_fff")
-    $tempTxt = "$env:TEMP\goradio_weather_$stamp.txt"
-    $runWav  = "$env:TEMP\goradio_weather_$stamp.wav"
-    [System.IO.File]::WriteAllText($tempTxt, $fullScript, [System.Text.Encoding]::UTF8)
+    Speak-TextToWav -Text $fullScript -TargetWav $TargetWav
+}
 
-    # Clean up old weather WAVs older than 30 minutes
-    Get-ChildItem -Path $env:TEMP -Filter "goradio_weather_*.wav" -ErrorAction SilentlyContinue |
+try {
+    if ($Mode -eq "prepare") {
+        try {
+            Build-WeatherAudio -TargetWav $ReadyWav
+            '{"action":"append","tracks":[]}'
+            exit 0
+        } catch {
+            Remove-Item $ReadyWav -Force -ErrorAction SilentlyContinue
+            [Console]::Error.WriteLine("Prepare failed: $($_.Exception.Message)")
+            '{"action":"append","tracks":[]}'
+            exit 1
+        }
+    }
+
+    # Clean up old playback WAVs older than 30 minutes
+    Get-ChildItem -Path $env:TEMP -Filter "goradio_weather_play_*.wav" -ErrorAction SilentlyContinue |
         Where-Object { $_.LastWriteTime -lt (Get-Date).AddMinutes(-30) } |
         Remove-Item -Force -ErrorAction SilentlyContinue
 
-    if (Test-Path $BalconPath) {
-        $proc = Start-Process -FilePath $BalconPath -ArgumentList @("-n", $Voice, "-f", $tempTxt, "-w", $runWav) -NoNewWindow -PassThru
-        if (-not $proc.WaitForExit(30000)) {
-            $proc.Kill()
-            throw "balcon.exe timed out after 30 seconds"
+    $playWav = "$env:TEMP\goradio_weather_play_$((Get-Date).ToString('yyyyMMdd_HHmmss_fff')).wav"
+
+    if ($Mode -eq "queue") {
+        $hasFreshAudio = $false
+        if (Test-Path $ReadyWav) {
+            $age = (Get-Date) - (Get-Item $ReadyWav).LastWriteTime
+            if ($age.TotalMinutes -lt 45) {
+                $hasFreshAudio = $true
+            }
+        }
+        if ($hasFreshAudio) {
+            Copy-Item -Path $ReadyWav -Destination $playWav -Force
+        } else {
+            Speak-TextToWav -Text $FallbackText -TargetWav $playWav
         }
     } else {
-        Add-Type -AssemblyName System.Speech
-        $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
-        try { $synth.SelectVoice($Voice) } catch {}
-        $synth.SetOutputToWaveFile($runWav)
-        $synth.Speak($fullScript)
-        $synth.Dispose()
+        try {
+            Build-WeatherAudio -TargetWav $ReadyWav
+            Copy-Item -Path $ReadyWav -Destination $playWav -Force
+        } catch {
+            Speak-TextToWav -Text $FallbackText -TargetWav $playWav
+        }
     }
-    Remove-Item $tempTxt -Force -ErrorAction SilentlyContinue
 
-    # 5. Pick Jingles (include "Halloween Jingle" Oct 1 - Nov 1)
+    # Pick Jingles (include "Halloween Jingle" Oct 1 - Nov 1)
     $now = Get-Date
     $jinglePool = @("Jingle")
     if (($now.Month -eq 10) -or ($now.Month -eq 11 -and $now.Day -eq 1)) {
@@ -228,29 +270,12 @@ try {
     }
     $introJingleCat = $jinglePool | Get-Random
     $outroJingleCat = $jinglePool | Get-Random
-
-    # 6. Return GoRadio JSON payload
     $result = @{
         action = "top"
         tracks = @(
             @{ category = $introJingleCat },
             @{
-                file_path = $runWav
-                artist    = "Open-Meteo Weather"
-                title     = "Current Conditions & 2-Day Forecast"
-                category  = "Weather"
-            },
-            @{ category = $outroJingleCat }
-        )
-    }
-    
-    # 6. Return GoRadio JSON payload
-    $result = @{
-        action = "top"
-        tracks = @(
-            @{ category = $introJingleCat },
-            @{
-                file_path = $runWav
+                file_path = $playWav
                 artist    = "Open-Meteo Weather"
                 title     = "Current Conditions & 2-Day Forecast"
                 category  = "Weather"
