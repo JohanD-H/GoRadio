@@ -144,6 +144,20 @@ func isEventDue(now time.Time, schedType, schedVal string) bool {
 		}
 		return mm == targetMin
 
+	case "even_hours":
+		targetMin := strings.TrimPrefix(strings.TrimSpace(schedVal), ":")
+		if len(targetMin) == 1 {
+			targetMin = "0" + targetMin
+		}
+		return now.Hour()%2 == 0 && mm == targetMin
+
+	case "odd_hours":
+		targetMin := strings.TrimPrefix(strings.TrimSpace(schedVal), ":")
+		if len(targetMin) == 1 {
+			targetMin = "0" + targetMin
+		}
+		return now.Hour()%2 == 1 && mm == targetMin
+
 	case "daily":
 		return hhmm == strings.TrimSpace(schedVal)
 

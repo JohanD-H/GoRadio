@@ -32,7 +32,8 @@ X - Scripts: GetWeather.example.ps1 and GetWeatherAlerts.example.ps1
 X - Crossfading between songs
 X - Changed code and the GetWeather-NOAA.example.ps1 and GetQWeather-OpenMetweo.example.ps1, arguments can be give to scripts,
     for GetWeather: -Mode prepare or -Mode queue. This way weather data can be retrieved ahead to time and queue on the whole
-    hour without delay! 
+    hour without delay!
+X - Added GetNPRNews.example.ps1 and Invoke_TopOfTheHour.example.ps1, allow for odd and even hour schedulling.
 
 History amount selectable, 25, 50, 75, custom?
 Selectable Recent Event Execution Log date/time, days, hours, minutes?

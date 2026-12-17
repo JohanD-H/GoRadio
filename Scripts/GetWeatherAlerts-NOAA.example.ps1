@@ -4,6 +4,7 @@ param(
     [double]$Lon = -yy.yyyy,
     [string]$Voice = "....",                # Pick the TTS voice you want
     [string]$BalconPath = "$PSScriptRoot\..\bin\balcon.exe",
+    [string]$FfmpegPath = "$PSScriptRoot\..\bin\ffmpeg.exe",
     [string]$StateFile = "$env:TEMP\goradio_seen_alerts.json"
 )
 

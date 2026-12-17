@@ -36,9 +36,9 @@ func isMusicTrack(item QueueItem, dur float64) bool {
 		return false // Weather reports, SayTime, and scripted voiceovers never crossfade
 	}
 	cat := strings.ToLower(strings.TrimSpace(item.Category))
-	if strings.Contains(cat, "jingle") || strings.Contains(cat, "weather") || strings.Contains(cat, "sweeper") || strings.Contains(cat, "promo") {
-		return false
-	}
+    if strings.Contains(cat, "jingle") || strings.Contains(cat, "weather") || strings.Contains(cat, "news") || strings.Contains(cat, "sweeper") || strings.Contains(cat, "promo") {
+        return false
+    }
 	return dur >= 15.0
 }
 

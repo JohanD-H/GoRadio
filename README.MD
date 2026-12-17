@@ -151,6 +151,20 @@ When a scheduled event executes an external PowerShell or Bash script, any JSON 
 
 ---
 
+### Example: Top-of-the-Hour News & Weather Workflow
+
+To prevent network delays or TTS rendering from stalling playback at the top of the hour, split external audio scripts into a **prepare** step (`:45`) and an instant **queue** step (`:00`):
+
+| Event Time | Hours | Script / Arguments | Purpose |
+| :--- | :--- | :--- | :--- |
+| **`:45`** | Even Hours | `GetNprNews.example.ps1 -Mode prepare` | Downloads and loudness-normalizes the latest NPR hourly newscast ahead of time |
+| **`:45`** | Every Hour | `GetWeather-NOAA.example.ps1 -Mode prepare` *(or Open-Meteo)* | Fetches current conditions/forecast and renders `goradio_weather_ready.wav` |
+| **`:00`** | Odd Hours | `Invoke-TopOfTheHour.example.ps1 -IncludeNews` | Queues `Jingle` → `News` → `Jingle` → `Weather` → `Jingle` (with spoken offline fallback if stale) |
+| **`:00`** | Even Hours | `Invoke-TopOfTheHour.example.ps1` | Queues `Jingle` → `Weather` → `Jingle` |
+
+
+---
+
 ## Running as a Background Service
 
 ### Windows (Option A: Task Scheduler — Recommended for Audio & SAPI5 Voices)

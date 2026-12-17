@@ -373,6 +373,8 @@ async function updateEventFormUI() {
 
   if (st === 'interval') valInput.placeholder = 'Minutes (e.g. 15)';
   else if (st === 'hourly') valInput.placeholder = 'Minute (:00)';
+  else if (st === 'even_hours') valInput.placeholder = 'Minute (:00)';
+  else if (st === 'odd_hours') valInput.placeholder = 'Minute (:00)';
   else valInput.placeholder = 'Time (14:30)';
 
   const at = document.getElementById('ev-action-type').value;

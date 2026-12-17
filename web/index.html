@@ -149,13 +149,14 @@
       <input id="ev-name" type="text" style="width:200px;" placeholder="Event Name (e.g. Top of Hour)">
       <select id="ev-sched-type" onchange="updateEventFormUI()">
         <option value="hourly">Hourly (at :MM)</option>
+        <option value="even_hours">Even hours (at :MM)</option>
+        <option value="odd_hours">Odd Hours (at :MM)</option>
         <option value="interval">Every X Minutes</option>
         <option value="daily" selected>Daily (at HH:MM)</option>
         <option value="weekly">Weekly (Days + Time)</option>
         <option value="monthly_first">1st Day of Month</option>
         <option value="monthly_last">Last Day of Month</option>
         <option value="yearly">Yearly (Date + Time)</option>
-        <option value="yearly">Yearly (MM-DD + Time)</option>
         <option value="nth_weekday">Nth Weekday of Month</option>
       </select>
       <span id="sched-days-wrap" style="display:none;">

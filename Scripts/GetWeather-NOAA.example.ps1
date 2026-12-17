@@ -6,6 +6,7 @@ param(
     [double]$Lon = -yy.yyyy,
     [string]$Voice = "....",                # Pick the TTS voice you want
     [string]$BalconPath = "$PSScriptRoot\..\bin\balcon.exe",
+    [string]$FfmpegPath = "$PSScriptRoot\..\bin\ffmpeg.exe",
     [string]$ReadyWav = "$env:TEMP\goradio_weather_ready.wav",
     [string]$FallbackText = "Sorry, the weather data was not retrieved."
 )
@@ -38,14 +39,15 @@ function Convert-DegreesToCompass([double]$Deg) {
 }
 
 function Speak-TextToWav([string]$Text, [string]$TargetWav) {
-    $stamp = (Get-Date).ToString("yyyyMMdd_HHmmss_fff")
+    $stamp   = (Get-Date).ToString("yyyyMMdd_HHmmss_fff")
     $tempTxt = "$env:TEMP\goradio_weather_$stamp.txt"
-    $tempWav = "$env:TEMP\goradio_weather_$stamp.wav"
+    $rawWav  = "$env:TEMP\goradio_weather_raw_$stamp.wav"
+    $normWav = "$env:TEMP\goradio_weather_norm_$stamp.wav"
     [System.IO.File]::WriteAllText($tempTxt, $Text, [System.Text.Encoding]::UTF8)
 
     try {
         if (Test-Path $BalconPath) {
-            $proc = Start-Process -FilePath $BalconPath -ArgumentList @("-n", $Voice, "-f", $tempTxt, "-w", $tempWav) -NoNewWindow -PassThru
+            $proc = Start-Process -FilePath $BalconPath -ArgumentList @("-n", $Voice, "-f", $tempTxt, "-w", $rawWav) -NoNewWindow -PassThru
             if (-not $proc.WaitForExit(30000)) {
                 $proc.Kill()
                 throw "balcon.exe timed out after 30 seconds"
@@ -54,13 +56,26 @@ function Speak-TextToWav([string]$Text, [string]$TargetWav) {
             Add-Type -AssemblyName System.Speech
             $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
             try { $synth.SelectVoice($Voice) } catch {}
-            $synth.SetOutputToWaveFile($tempWav)
+            $synth.SetOutputToWaveFile($rawWav)
             $synth.Speak($Text)
             $synth.Dispose()
         }
-        Move-Item -Path $tempWav -Destination $TargetWav -Force
+
+        # Normalize loudness to -16 LUFS to match NPR News
+        if (Test-Path $FfmpegPath) {
+            $ffArgs = @("-loglevel", "error", "-i", $rawWav, "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "44100", "-y", $normWav)
+            $proc = Start-Process -FilePath $FfmpegPath -ArgumentList $ffArgs -NoNewWindow -PassThru
+            if (-not $proc.WaitForExit(30000)) {
+                $proc.Kill()
+                throw "ffmpeg loudnorm timed out after 30 seconds"
+            }
+            Move-Item -Path $normWav -Destination $TargetWav -Force
+        } else {
+            Move-Item -Path $rawWav -Destination $TargetWav -Force
+        }
+
     } finally {
-        Remove-Item $tempTxt, $tempWav -Force -ErrorAction SilentlyContinue
+        Remove-Item $tempTxt, $rawWav, $normWav -Force -ErrorAction SilentlyContinue
     }
 }
 
