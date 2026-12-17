@@ -31,6 +31,17 @@ type prefetchedTrack struct {
 	duckVol  int
 }
 
+func isMusicTrack(item QueueItem, dur float64) bool {
+	if item.TrackID <= 0 {
+		return false // Weather reports, SayTime, and scripted voiceovers never crossfade
+	}
+	cat := strings.ToLower(strings.TrimSpace(item.Category))
+	if strings.Contains(cat, "jingle") || strings.Contains(cat, "weather") || strings.Contains(cat, "sweeper") || strings.Contains(cat, "promo") {
+		return false
+	}
+	return dur >= 15.0
+}
+
 func buildSilenceFilter(cfg AppConfig) string {
 	if !cfg.TrimStartSilence && !cfg.TrimEndSilence {
 		return ""
@@ -400,10 +411,10 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 				preWav = "" // consume overlay so pause/resume doesn't replay it
 			}
 
-			// Start crossfade watcher when enabled and track is long enough (>= 12s)
+			// Start crossfade watcher when enabled and current track is music
 			watchStopCh := make(chan struct{})
 			cfSec := appCfg.CrossfadeSec
-			if cfSec > 0 && duration >= 12.0 {
+			if cfSec > 0 && isMusicTrack(next, duration) {
 				go func(curBackend AudioBackend, scalePtr *atomic.Int64, fadeWindow float64) {
 					ticker := time.NewTicker(250 * time.Millisecond)
 					defer ticker.Stop()
@@ -417,14 +428,14 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 								continue
 							}
 
-                            // Check if a post-announcement is due for the current track; if so, skip crossfade so it plays cleanly
-                            annCfg := loadAnnouncements("announcements.json")
-                            postDue := annCfg.Enabled && annCfg.PostEveryN > 0 && len(annCfg.Post) > 0 &&
-                                announcer.isCategoryAllowed(next.Category, annCfg.Categories) &&
-                                ((announcer.postCounter+1)%annCfg.PostEveryN == 0)
-                            if postDue {
-                                return
-                            }
+							// If a post-announcement is due for the current track, skip crossfade so it plays cleanly
+							annCfg := loadAnnouncements("announcements.json")
+							postDue := annCfg.Enabled && annCfg.PostEveryN > 0 && len(annCfg.Post) > 0 &&
+								announcer.isCategoryAllowed(next.Category, annCfg.Categories) &&
+								((announcer.postCounter+1)%annCfg.PostEveryN == 0)
+							if postDue {
+								return
+							}
 
 							// Peek at next track; only crossfade if file exists and pre-announcement is overlay/none
 							cand, candDur, ok := pickNextQueueItem(db, engine, &stepIndex)
@@ -448,8 +459,8 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 								duckVol:  cDuckVol,
 							}
 
-							// If next track requires a "separate" spoken intro or is a short jingle, let current track finish cleanly
-							if (cPreWav != "" && cPreMode != "overlay") || candDur < 12.0 {
+							// If next track requires a "separate" spoken intro or is a jingle/weather report, let current track finish cleanly
+							if (cPreWav != "" && cPreMode != "overlay") || !isMusicTrack(cand, candDur) {
 								return
 							}
 

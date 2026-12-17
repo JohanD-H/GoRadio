@@ -15,7 +15,7 @@ $baseApi = "https://" + "api.weather.gov"
 function Invoke-NWS($Uri) {
     for ($attempt = 1; $attempt -le 2; $attempt++) {
         try {
-            return Invoke-RestMethod -Uri $Uri -Headers $Headers -TimeoutSec 12
+            return Invoke-RestMethod -Uri $Uri -Headers $Headers -TimeoutSec 35
         } catch {
             if ($attempt -eq 2) { throw }
             Start-Sleep -Seconds 2
@@ -36,24 +36,32 @@ function Convert-DegreesToCompass([double]$Deg) {
 
 try {
     # 0. Check for Active NOAA Weather Alerts/Warnings at Lat/Lon
-    $alertParts = @()
-    try {
-        $alertsData = Invoke-NWS "$baseApi/alerts/active?point=$Lat,$Lon"
-        $seenEvents = @{}
-        foreach ($feat in $alertsData.features) {
-            $props = $feat.properties
-            if ($props.status -eq "Actual" -and $props.event -and -not $seenEvents.ContainsKey($props.event)) {
-                $seenEvents[$props.event] = $true
-                $headline = if ($props.headline) { $props.headline } else { $props.event }
-                # Clean NWS timestamps/abbreviations for smoother TTS reading
-                $headline = ($headline -replace '\r?\n', ' ') -replace '\bEST\b', 'Eastern Standard Time' -replace '\bEDT\b', 'Eastern Daylight Time'
-                $alertParts += "Weather Alert: $headline."
+    if (1 -eq 2) {
+        $alertParts = @()
+        try {
+            $alertsData = Invoke-NWS "$baseApi/alerts/active?point=$Lat,$Lon"
+            $seenEvents = @{}
+            foreach ($feat in $alertsData.features) {
+                $props = $feat.properties
+                if ($props.status -eq "Actual" -and $props.event -and -not $seenEvents.ContainsKey($props.event)) {
+                    $seenEvents[$props.event] = $true
+                    $headline = if ($props.headline) { $props.headline } else { $props.event }
+                    # Clean NWS timestamps/abbreviations for smoother TTS reading
+                    $headline = ($headline -replace '\r?\n', ' ') -replace '\bEST\b', 'Eastern Standard Time' -replace '\bEDT\b', 'Eastern Daylight Time'
+                    $alertParts += "Weather Alert: $headline."
+                }
             }
-        }
-    } catch {}
+        } catch {}
+    }
 
     # 1. Resolve NWS gridpoint & nearest observation stations
-    $pointData = Invoke-NWS "$baseApi/points/$Lat,$Lon"
+    $pointCache = "$env:TEMP\goradio_nws_point.json"
+    if (Test-Path $pointCache) {
+        $pointData = Get-Content $pointCache -Raw | ConvertFrom-Json
+    } else {
+        $pointData = Invoke-NWS "$baseApi/points/$Lat,$Lon"
+        $pointData | ConvertTo-Json -Depth 6 -Compress | Set-Content $pointCache -Encoding UTF8
+    }
     $forecastUrl = $pointData.properties.forecast
     $stationsUrl = $pointData.properties.observationStations
 

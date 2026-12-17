@@ -13,7 +13,7 @@ $ErrorActionPreference = "Stop"
 function Invoke-OpenMeteo($Uri) {
     for ($attempt = 1; $attempt -le 2; $attempt++) {
         try {
-            return Invoke-RestMethod -Uri $Uri -TimeoutSec 12
+            return Invoke-RestMethod -Uri $Uri -TimeoutSec 35
         } catch {
             if ($attempt -eq 2) { throw }
             Start-Sleep -Seconds 2
