@@ -10,8 +10,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+    "sync/atomic"
 	"time"
 )
+
+var mpvSockSeq atomic.Uint64
+
+func defaultMPVIPCPath() string {
+	return filepath.Join(os.TempDir(), fmt.Sprintf("goradio-mpv-%d-%d.sock", os.Getpid(), mpvSockSeq.Add(1)))
+}
 
 func playPCMStream(r io.Reader, deviceName string, getVol func() int, isStopped func() bool) error {
 	var cmd *exec.Cmd

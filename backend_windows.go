@@ -5,10 +5,10 @@ package main
 import (
 	"fmt"
 	"io"
-	"net"
 	"os"
     "os/exec"
 	"strings"
+    "sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -63,6 +63,12 @@ const (
 	whdrDone     = 0x00000001
 	whdrPrepared = 0x00000002
 )
+
+var mpvPipeSeq atomic.Uint64
+
+func defaultMPVIPCPath() string {
+	return fmt.Sprintf(`\\.\pipe\goradio-mpv-%d-%d`, os.Getpid(), mpvPipeSeq.Add(1))
+}
 
 func resolveWaveOutDeviceID(deviceName string) uintptr {
 	if strings.TrimSpace(deviceName) == "" {
@@ -161,10 +167,6 @@ func playPCMStream(r io.Reader, deviceName string, getVol func() int, isStopped 
 	}
 }
 
-func defaultMPVIPCPath() string {
-	return fmt.Sprintf(`\\.\pipe\goradio-mpv-%d`, os.Getpid())
-}
-
 func resolveMPVDevice(deviceName string) string {
 	target := strings.ToLower(strings.TrimSpace(deviceName))
 	if target == "" {
@@ -186,18 +188,16 @@ func resolveMPVDevice(deviceName string) string {
 }
 
 func sendMPVCommand(pipePath, jsonCmd string) error {
-	conn, err := net.DialTimeout("pipe", pipePath, 100*time.Millisecond)
-	if err != nil {
-		// Fallback to os.OpenFile for Windows named pipes in standard library
-		f, err2 := os.OpenFile(pipePath, os.O_WRONLY, 0)
-		if err2 != nil {
-			return err2
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		f, err := os.OpenFile(pipePath, os.O_WRONLY, 0)
+		if err == nil {
+			_, wErr := f.Write([]byte(jsonCmd + "\n"))
+			_ = f.Close()
+			return wErr
 		}
-		defer f.Close()
-		_, err2 = f.Write([]byte(jsonCmd + "\n"))
-		return err2
+		lastErr = err
+		time.Sleep(15 * time.Millisecond)
 	}
-	defer conn.Close()
-	_, err = conn.Write([]byte(jsonCmd + "\n"))
-	return err
+	return lastErr
 }

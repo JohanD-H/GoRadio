@@ -417,6 +417,15 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 								continue
 							}
 
+                            // Check if a post-announcement is due for the current track; if so, skip crossfade so it plays cleanly
+                            annCfg := loadAnnouncements("announcements.json")
+                            postDue := annCfg.Enabled && annCfg.PostEveryN > 0 && len(annCfg.Post) > 0 &&
+                                announcer.isCategoryAllowed(next.Category, annCfg.Categories) &&
+                                ((announcer.postCounter+1)%annCfg.PostEveryN == 0)
+                            if postDue {
+                                return
+                            }
+
 							// Peek at next track; only crossfade if file exists and pre-announcement is overlay/none
 							cand, candDur, ok := pickNextQueueItem(db, engine, &stepIndex)
 							if !ok {
@@ -511,7 +520,6 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 
 		engine.mu.Lock()
 		engine.current.IsPlaying = false
-		engine.duckVol = -1
 		engine.mu.Unlock()
 
 		// Only play post-announcement when we didn't crossfade into the next song

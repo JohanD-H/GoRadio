@@ -240,26 +240,26 @@ func (m *MPVBackend) Play(filePath string, offsetSec float64, silenceAF string, 
 	m.activeCmd = cmd
 	m.mu.Unlock()
 
-	// Background poller pushes live volume updates over IPC whenever volume or ducking changes
-	doneCh := make(chan struct{})
-	go func() {
-		lastVol := initVol
-		ticker := time.NewTicker(40 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-doneCh:
-				return
-			case <-ticker.C:
-				curVol := getVol()
-				if curVol != lastVol {
-					if sendMPVCommand(ipcPath, fmt.Sprintf(`{"command":["set_property","volume",%d]}`, curVol)) == nil {
-						lastVol = curVol
-					}
-				}
-			}
-		}
-	}()
+    // Background poller pushes live volume updates over IPC whenever volume or ducking changes
+    doneCh := make(chan struct{})
+    go func() {
+        lastVol := -1 // force initial sync once IPC pipe is ready
+        ticker := time.NewTicker(40 * time.Millisecond)
+        defer ticker.Stop()
+        for {
+            select {
+            case <-doneCh:
+                return
+            case <-ticker.C:
+                curVol := getVol()
+                if curVol != lastVol {
+                    if sendMPVCommand(ipcPath, fmt.Sprintf(`{"command":["set_property","volume",%d]}`, curVol)) == nil {
+                        lastVol = curVol
+                    }
+                }
+            }
+        }
+    }()
 
 	err := cmd.Wait()
 	close(doneCh)

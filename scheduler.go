@@ -368,14 +368,18 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 			}
 			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Paused & announced %s", targetTime.Format("15:04")))
 
-		case "overlay":
-			masterVol := engine.GetMasterVolume()
-			if state.IsPlaying && !state.IsPaused && masterVol > duckTarget {
-				engine.SetDuckVolume(duckTarget)
-			}
-			engine.PlayClips(items, cfg.AudioDevice, masterVol)
-			engine.SetDuckVolume(-1)
-			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Overlaid %s (ducked to %d%%)", targetTime.Format("15:04"), duckTarget))
+        case "overlay":
+            if state.IsPlaying && !state.IsPaused && state.ElapsedSec < 5.0 {
+                time.Sleep(time.Duration((5.0-state.ElapsedSec)*1000) * time.Millisecond)
+                state = engine.GetState()
+            }
+            masterVol := engine.GetMasterVolume()
+            if state.IsPlaying && !state.IsPaused && masterVol > duckTarget {
+                engine.SetDuckVolume(duckTarget)
+            }
+            engine.PlayClips(items, cfg.AudioDevice, masterVol)
+            engine.SetDuckVolume(-1)
+            logEventRun(db, ev.Name, "OK", fmt.Sprintf("Overlaid %s (ducked to %d%%)", targetTime.Format("15:04"), duckTarget))
 
 		default: // "queue"
 			engine.InsertTop(items)
