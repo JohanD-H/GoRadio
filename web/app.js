@@ -37,7 +37,8 @@ async function importBackup(input) {
 
   await loadSettings();
   await loadAnnouncements();
-  alert('All settings, categories, rotations, and events imported successfully!');
+  await loadCartwall();
+  alert('All settings, categories, rotations, events, and cartwalls imported successfully!');
 }
 
 async function shutdownServer() {
@@ -50,6 +51,17 @@ async function shutdownServer() {
 
 function escHtml(str) {
   return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+async function downloadConsoleLogs() {
+  const res = await fetch('/api/logs');
+  const lines = (await res.json()) || [];
+  const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `goradio-console-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`;
+  a.click();
+  URL.revokeObjectURL(a.href);
 }
 
 async function loadConsoleLogs() {
@@ -92,6 +104,7 @@ function showTab(name) {
   if (name === 'events') { loadEvents(); }
   if (name === 'stats') { loadStats(); }
   if (name === 'tracks') { loadTrackManager(); pollScanStatus(); }
+  if (name === 'cartwall') { loadCartwall(); }
   if (name === 'logs') { loadConsoleLogs(); }
   if (name === 'settings') { loadSettings(); loadAnnouncements(); }
 }
@@ -1133,11 +1146,266 @@ async function saveAnnouncements() {
   alert('Announcements saved to announcements.json');
 }
 
+let cartPages = [];
+let selectedCartPageID = parseInt(localStorage.getItem('goradio_cw_page') || '0') || 0;
+let cartActiveKeys = [];
+let editingCartSlot = 0;
+
+function getCurrentCartPage() {
+  if (!cartPages.length) return null;
+  let found = cartPages.find(p => p.id === selectedCartPageID);
+  if (!found) {
+    found = cartPages[0];
+    selectedCartPageID = found.id;
+    localStorage.setItem('goradio_cw_page', String(selectedCartPageID));
+  }
+  return found;
+}
+
+function renderCartwallSelector() {
+  const sel = document.getElementById('cw-page-select');
+  if (!sel) return;
+  const cur = getCurrentCartPage();
+  sel.innerHTML = cartPages.map(p =>
+    `<option value="${p.id}" ${cur && p.id === cur.id ? 'selected' : ''}>${escHtml(p.name)}</option>`
+  ).join('');
+}
+
+function selectCartwallPage(id) {
+  selectedCartPageID = parseInt(id) || 0;
+  localStorage.setItem('goradio_cw_page', String(selectedCartPageID));
+  renderCartwall();
+}
+
+async function createCartwallPage() {
+  const name = prompt('Enter new cartwall name (e.g. Mary\'s Cartwall):');
+  if (!name || !name.trim()) return;
+  const res = await fetch('/api/cartwall/pages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: name.trim() })
+  });
+  const data = await res.json();
+  cartPages = data.pages || [];
+  selectedCartPageID = data.selected_id || (cartPages[0]?.id || 0);
+  localStorage.setItem('goradio_cw_page', String(selectedCartPageID));
+  renderCartwallSelector();
+  renderCartwall();
+}
+
+async function renameCartwallPage() {
+  const cur = getCurrentCartPage();
+  if (!cur) return;
+  const newName = prompt('Rename cartwall:', cur.name);
+  if (!newName || !newName.trim() || newName.trim() === cur.name) return;
+  const res = await fetch('/api/cartwall/pages', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: cur.id, name: newName.trim() })
+  });
+  const data = await res.json();
+  cartPages = data.pages || [];
+  renderCartwallSelector();
+}
+
+async function deleteCartwallPage() {
+  const cur = getCurrentCartPage();
+  if (!cur) return;
+  if (cartPages.length <= 1) {
+    alert('You must keep at least one cartwall.');
+    return;
+  }
+  if (!confirm(`Delete "${cur.name}" and all of its pads?`)) return;
+  const res = await fetch('/api/cartwall/pages?id=' + cur.id, { method: 'DELETE' });
+  const data = await res.json();
+  cartPages = data.pages || [];
+  selectedCartPageID = data.selected_id || (cartPages[0]?.id || 0);
+  localStorage.setItem('goradio_cw_page', String(selectedCartPageID));
+  renderCartwallSelector();
+  renderCartwall();
+}
+
+async function loadCartwall() {
+  const res = await fetch('/api/cartwall');
+  const data = await res.json();
+  cartPages = data.pages || [];
+  cartActiveKeys = data.active || [];
+  renderCartwallSelector();
+  renderCartwall();
+}
+
+function renderCartwall() {
+  const grid = document.getElementById('cartwall-grid');
+  const cur = getCurrentCartPage();
+  if (!grid || !cur) return;
+  const editMode = document.getElementById('cw-edit-mode')?.checked;
+
+  grid.innerHTML = (cur.pads || []).map(p => {
+    const isEmpty = !p.label && !p.action_param && !p.action_type;
+    const isActive = cartActiveKeys.includes(`${cur.id}:${p.slot}`);
+    const bg = isEmpty ? '#1b1f26' : (p.color || '#262b33');
+    const border = isActive ? '2px solid #81c995' : '1px solid #383e4a';
+    const badge = isActive ? 'PLAYING' : (p.loop && p.action_type === 'play_audio' ? 'LOOP' : (p.action_type || 'EMPTY'));
+
+    return `<button type="button" onclick="onCartPadClick(${p.slot})"
+      style="background:${bg}; border:${border}; border-radius:8px; padding:14px 12px; min-height:86px; text-align:left; display:flex; flex-direction:column; justify-content:space-between; cursor:pointer; color:#fff; box-shadow:${isActive ? '0 0 12px rgba(129,201,149,0.45)' : 'none'};">
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.72rem; opacity:0.85;">
+        <span>#${p.slot}</span>
+        <span style="background:rgba(0,0,0,0.35); padding:2px 6px; border-radius:4px; text-transform:uppercase;">${editMode ? 'EDIT' : badge}</span>
+      </div>
+      <div style="font-size:1rem; font-weight:700; margin-top:8px; word-break:break-word;">
+        ${escHtml(p.label || (editMode ? '+ Configure Pad' : 'Empty'))}
+      </div>
+    </button>`;
+  }).join('');
+}
+
+async function onCartPadClick(slot) {
+  const cur = getCurrentCartPage();
+  if (!cur) return;
+  const editMode = document.getElementById('cw-edit-mode')?.checked;
+  const pad = (cur.pads || []).find(p => p.slot === slot);
+  if (editMode || (!pad.label && !pad.action_param && !pad.action_type)) {
+    openCartPadModal(slot);
+    return;
+  }
+  const res = await fetch('/api/cartwall/fire', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ page_id: cur.id, slot })
+  });
+  if (res.ok) {
+    const data = await res.json();
+    cartActiveKeys = data.active || [];
+    renderCartwall();
+  }
+}
+
+async function stopAllCartwall() {
+  await fetch('/api/cartwall/stop-all', { method: 'POST' });
+  cartActiveKeys = [];
+  renderCartwall();
+}
+
+async function openCartPadModal(slot) {
+  const cur = getCurrentCartPage();
+  if (!cur) return;
+  editingCartSlot = slot;
+  const pad = (cur.pads || []).find(p => p.slot === slot) || { slot, color: '#1a73e8' };
+  document.getElementById('cw-modal-title').textContent = `${cur.name} — Pad #${slot}`;
+  document.getElementById('cw-label').value = pad.label || '';
+  document.getElementById('cw-color').value = (pad.color && pad.color !== '#262b33') ? pad.color : '#1a73e8';
+  document.getElementById('cw-action-type').value = pad.action_type || 'play_audio';
+  document.getElementById('cw-loop').checked = !!pad.loop;
+
+  await updateCartPadFormUI();
+
+  const at = document.getElementById('cw-action-type').value;
+  if (at === 'trigger_event' || at === 'play_category' || at === 'switch_rotation') {
+    document.getElementById('cw-param-select').value = pad.action_param || '';
+  } else if (at === 'toggle_announcements') {
+    document.getElementById('cw-toggle-state').value = pad.action_param || 'true';
+  } else {
+    document.getElementById('cw-param-text').value = pad.action_param || '';
+  }
+
+  document.getElementById('cw-modal').style.display = 'flex';
+}
+
+async function saveCartPad() {
+  const cur = getCurrentCartPage();
+  if (!cur) return;
+  const at = document.getElementById('cw-action-type').value;
+  let param = '';
+  if (at === 'trigger_event' || at === 'play_category' || at === 'switch_rotation') {
+    param = document.getElementById('cw-param-select').value;
+  } else if (at === 'toggle_announcements') {
+    param = document.getElementById('cw-toggle-state').value;
+  } else if (at === 'say_time') {
+    param = JSON.stringify({ mode: 'overlay', duck_vol: 25 });
+  } else {
+    param = document.getElementById('cw-param-text').value.trim();
+  }
+
+  const res = await fetch('/api/cartwall', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      page_id: cur.id,
+      pad: {
+        slot: editingCartSlot,
+        label: document.getElementById('cw-label').value.trim(),
+        color: document.getElementById('cw-color').value,
+        action_type: at,
+        action_param: param,
+        loop: document.getElementById('cw-loop').checked
+      }
+    })
+  });
+  const data = await res.json();
+  cartPages = data.pages || [];
+  closeCartPadModal();
+  renderCartwall();
+}
+
+async function clearCartPad() {
+  const cur = getCurrentCartPage();
+  if (!cur) return;
+  const res = await fetch('/api/cartwall', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      page_id: cur.id,
+      pad: { slot: editingCartSlot, label: '', color: '#262b33', action_type: '', action_param: '', loop: false }
+    })
+  });
+  const data = await res.json();
+  cartPages = data.pages || [];
+  closeCartPadModal();
+  renderCartwall();
+}
+
+async function updateCartPadFormUI() {
+  const at = document.getElementById('cw-action-type').value;
+  const pText = document.getElementById('cw-param-text');
+  const pBtn = document.getElementById('btn-cw-browse');
+  const pSel = document.getElementById('cw-param-select');
+  const pTog = document.getElementById('cw-toggle-state');
+  const pLoop = document.getElementById('cw-loop-wrap');
+
+  pText.style.display = 'none';
+  pBtn.style.display = 'none';
+  pSel.style.display = 'none';
+  pTog.style.display = 'none';
+  pLoop.style.display = (at === 'play_audio') ? 'inline-flex' : 'none';
+
+  if (at === 'play_audio' || at === 'queue_audio' || at === 'script') {
+    pText.style.display = 'inline-block';
+    pText.placeholder = (at === 'script') ? 'Script path (C:/.../script.ps1)' : 'Audio file path (C:/.../sfx.mp3)';
+    pBtn.style.display = 'inline-block';
+  } else if (at === 'trigger_event') {
+    pSel.style.display = 'inline-block';
+    const evs = await (await fetch('/api/events')).json() || [];
+    pSel.innerHTML = evs.map(e => `<option value="${escHtml(e.name)}">${escHtml(e.name)}</option>`).join('');
+  } else if (at === 'play_category') {
+    pSel.style.display = 'inline-block';
+    const cats = await (await fetch('/api/categories')).json() || [];
+    pSel.innerHTML = cats.map(c => `<option value="${escHtml(c.name)}">${escHtml(c.name)}</option>`).join('');
+  } else if (at === 'switch_rotation') {
+    pSel.style.display = 'inline-block';
+    const rots = await (await fetch('/api/rotations')).json() || [];
+    pSel.innerHTML = rots.map(r => `<option value="${escHtml(r.name)}">${escHtml(r.name)}</option>`).join('');
+  } else if (at === 'toggle_announcements') {
+    pTog.style.display = 'inline-block';
+  }
+}
+
 setInterval(refreshStatus, 1000);
 setInterval(() => {
   if (document.getElementById('tab-logs')?.classList.contains('active')) {
     loadConsoleLogs();
   }
 }, 2000);
+loadCartwall();
 refreshStatus();
 updateEventFormUI();

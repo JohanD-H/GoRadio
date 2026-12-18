@@ -116,7 +116,8 @@ func main() {
 		case <-shutdownCh:
 			fmt.Println("\nShutdown requested from Web UI, shutting down GoRadio...")
 		}
-
+        
+        cartwall.StopAll()
 		engine.Stop()
 		_, _ = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE);`)
 		_ = db.Close()

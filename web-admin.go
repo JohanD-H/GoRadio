@@ -676,15 +676,16 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 		Categories    []string           `json:"categories"`
 		Rotations     []BackupRotation   `json:"rotations"`
 		Events        []ScheduledEvent   `json:"events"`
+        Cartwall      []CartwallPage     `json:"cartwall"`
 	}
 
 	// Export portable settings + rotations + events as a single JSON download
 	mux.HandleFunc("/api/backup/export", func(w http.ResponseWriter, r *http.Request) {
-		bundle := BackupBundle{
-			Version:       1,
-			ExportedAt:    time.Now().Format(time.RFC3339),
-			Config:        loadConfig("config.json"),
-			Announcements: loadAnnouncements("announcements.json"),
+        bundle := BackupBundle{
+	       ExportedAt:    time.Now().Format(time.RFC3339),
+	       Config:        loadConfig("config.json"),
+	       Announcements: loadAnnouncements("announcements.json"),
+	       Cartwall:      loadCartwallPages("cartwall.json"),
 		}
 
 		// Categories
@@ -862,6 +863,11 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 					ev.Name, ev.ScheduleType, ev.ScheduleValue, ev.ActionType, ev.ActionParam, ev.ScheduleValue, ev.ActionParam, ev.Enabled)
 			}
 		}
+
+        if len(bundle.Cartwall) > 0 {
+	       cartwall.StopAll()
+	       _ = saveCartwallPages("cartwall.json", bundle.Cartwall)
+        }
 
 		w.WriteHeader(http.StatusOK)
 	})

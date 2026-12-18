@@ -13,6 +13,7 @@
   <button id="btn-events" onclick="showTab('events')">Events</button>
   <button id="btn-stats" onclick="showTab('stats')">History &amp; Top Tracks</button>
   <button id="btn-tracks" onclick="showTab('tracks')">Tracks</button>
+  <button id="btn-cartwall" onclick="showTab('cartwall')">Cartwall</button>
   <button id="btn-logs" onclick="showTab('logs')">Logs</button>
   <button id="btn-settings" onclick="showTab('settings')">Settings</button>
 </div>
@@ -398,7 +399,80 @@
   </div>
 </div>
 
-<!-- TAB 6: SETTINGS -->
+<!-- TAB 6: CARTWALL -->
+<div id="tab-cartwall" class="tab">
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <h2 style="margin:0;">Cartwall:</h2>
+        <select id="cw-page-select" onchange="selectCartwallPage(this.value)" style="font-size:0.95rem; font-weight:600;"></select>
+        <button type="button" onclick="createCartwallPage()">+ New</button>
+        <button type="button" onclick="renameCartwallPage()">Rename</button>
+        <button type="button" class="danger" onclick="deleteCartwallPage()">Delete</button>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <label style="font-size:0.88rem; cursor:pointer;">
+          <input id="cw-edit-mode" type="checkbox" onchange="renderCartwall()"> Edit Pads
+        </label>
+        <button type="button" class="danger" onclick="stopAllCartwall()">Stop All Active</button>
+      </div>
+    </div>
+    <div id="cartwall-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(175px, 1fr)); gap:12px;"></div>
+  </div>
+</div>
+
+<!-- CARTWALL PAD EDITOR MODAL -->
+<div id="cw-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.72); z-index:200; align-items:center; justify-content:center; padding:16px;">
+  <div class="card" style="width:100%; max-width:520px; margin:0; box-shadow:0 12px 32px rgba(0,0,0,0.6);">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+      <h2 id="cw-modal-title" style="margin:0;">Configure Cart Pad</h2>
+      <button type="button" onclick="closeCartPadModal()" style="padding:2px 8px;">&times;</button>
+    </div>
+
+    <div class="row-form">
+      <input id="cw-label" type="text" placeholder="Button Label (e.g. Airhorn, Top of Hour)" style="flex:1; min-width:180px;">
+      <label>Color: <input id="cw-color" type="color" value="#1a73e8" style="width:44px; height:32px; padding:2px; cursor:pointer;"></label>
+    </div>
+
+    <div class="row-form">
+      <select id="cw-action-type" onchange="updateCartPadFormUI()">
+        <option value="play_audio">Play Audio File (Instant / Overlay)</option>
+        <option value="queue_audio">Queue Audio File (Top of Queue)</option>
+        <option value="trigger_event">Trigger Scheduled Event</option>
+        <option value="script">Run External Script</option>
+        <option value="play_category">Play Random from Category</option>
+        <option value="switch_rotation">Switch Active Rotation</option>
+        <option value="say_time">Say Current Time</option>
+        <option value="toggle_announcements">Enable / Disable Announcements</option>
+        <option value="skip_track">Skip Current Track</option>
+      </select>
+
+      <label id="cw-loop-wrap" style="display:inline-flex; align-items:center; gap:4px;">
+        <input id="cw-loop" type="checkbox"> Loop Audio
+      </label>
+    </div>
+
+    <div class="row-form">
+      <input id="cw-param-text" type="text" placeholder="Audio file path..." style="flex:1; min-width:200px;">
+      <button id="btn-cw-browse" type="button" onclick="openBrowser('cw-param-text', false)">Browse...</button>
+      <select id="cw-param-select" style="display:none; flex:1;"></select>
+      <select id="cw-toggle-state" style="display:none;">
+        <option value="true">Enable Announcements</option>
+        <option value="false">Disable Announcements</option>
+      </select>
+    </div>
+
+    <div style="display:flex; justify-content:space-between; gap:8px; margin-top:16px;">
+      <button type="button" class="danger" onclick="clearCartPad()">Clear Pad</button>
+      <div style="display:flex; gap:8px;">
+        <button type="button" onclick="closeCartPadModal()">Cancel</button>
+        <button type="button" class="primary" onclick="saveCartPad()">Save Pad</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TAB 7: SETTINGS -->
 <div id="tab-settings" class="tab">
   <div class="card" onchange="markSettingsDirty()">
     <h2>Station Settings (config.json - restart to apply audio/port changes)</h2>
@@ -515,6 +589,7 @@
         <label style="font-size:0.85rem;"><input id="log-autoscroll" type="checkbox" checked> Auto-scroll</label>
         <button type="button" onclick="loadConsoleLogs()">Refresh</button>
         <button type="button" class="danger" onclick="clearConsoleLogs()">Clear</button>
+        <button type="button" onclick="downloadConsoleLogs()">Download .txt</button>
       </div>
     </div>
     <pre id="console-log-box" style="background:#0d0f12; color:#d1d5db; border:1px solid #2c313a; border-radius:6px; padding:12px; height:62vh; overflow-y:auto; font-family:Consolas,Monaco,monospace; font-size:0.84rem; line-height:1.45; white-space:pre-wrap; margin:0;"></pre>

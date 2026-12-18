@@ -104,6 +104,8 @@ func startWebServer(db *sql.DB, engine *PlayerEngine, port int, shutdownCh chan 
 		_ = json.NewEncoder(w).Encode(list)
 	})
 
+    registerCartwallRoutes(mux, db, engine)
+
 	// Register Rotation, Event, and Stats routes from web_admin.go
 	registerAdminRoutes(mux, db, engine, shutdownCh)
 

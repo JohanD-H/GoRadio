@@ -6,20 +6,24 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
 
 ## Features
 
-- **Single-Binary Architecture:** Uses Go's `//go:embed` to bundle the entire 6-tab Web UI inside the executable and `modernc.org/sqlite` (pure Go, no CGO required) for zero-dependency deployment on Windows, Linux, and macOS.
+- **Single-Binary Architecture:** Uses Go's `//go:embed` to bundle the entire 8-tab Web UI inside the executable and `modernc.org/sqlite` (pure Go, no CGO required) for zero-dependency deployment on Windows, Linux, and macOS.
+- **Live Broadcast Console & Universal Multi-Page Cartwall:**
+  - Sticky top navigation bar with a high-visibility studio countdown timer, live volume slider, and priority queue view.
+  - **Multi-Page Universal Cartwall (`cartwall.json`):** Create, rename, and switch between multiple named 24-pad cartwalls (e.g., per DJ or show) with custom pad colors, audio looping (`play_audio` instant overlay/bed), priority queuing (`queue_audio`), or one-click triggers for saved events, external scripts, rotations, categories, time announcements, and track skips.
+  - **Live Console Logs Tab:** Mirrors `stdout` and `stderr` in real time inside the browser with color-coded highlighting and auto-scroll.
 - **Intelligent Rotation & Separation Engine:**
   - Supports `Least Recently Played`, `Least Played`, `Random`, and **Custom SQL** selection rules.
   - Configurable separation timers (`Minutes`, `Hours`, `Days`, `Weeks`) for **Artist** (including optional multi-artist tag splitting), **Song Title** (prevents covers/remixes from clustering), and **Exact Track (Artist + Title)**.
   - Multi-tier fallback ladder prevents dead air even if strict separation timers block every candidate.
 - **Audio Playback, Crossfading & Silence Trimming (`ffmpeg` or `mpv`):**
   - Choose between the built-in **FFmpeg PCM** engine or **MPV (IPC)** backend, routing audio to any OS sound card or Virtual Audio Cable.
-  - Configurable **Crossfading** (`0–15s`) for smooth, gap-free transitions between songs while automatically bypassing short jingles and `Separate` spoken announcements.
-  - Live volume control (`0–100%`) persisted across restarts, seamless mid-track Pause/Resume, and visual end-of-track countdown warnings (progress bar and remaining time turn red in the final 10% / 15 seconds).
+  - Configurable **Crossfading** (`0–15s`) for smooth, gap-free transitions between music tracks while automatically bypassing short jingles, spoken announcements, news, and weather bulletins.
+  - Live volume control (`0–100%`) persisted across restarts, seamless mid-track Pause/Resume, and visual end-of-track countdown warnings.
   - Optional real-time **Start Silence** and **End Silence** trimming (`silenceremove`) with adjustable dB threshold.
 - **Flexible Event Scheduler:**
-  - Supports `Every X Minutes`, `Hourly`, `Even Hours`, `Odd Hours`, `Daily`, `Weekly` (multi-day), `1st Day of Month`, `Last Day of Month`, `Yearly (MM-DD)`, and `Nth Weekday of Month` (e.g., 1st Sunday of December).
+  - Supports `Every X Minutes`, `Hourly`, `Even Hours`, `Odd Hours`, `Daily`, `Weekly` (multi-day), `1st Day of Month`, `Last Day of Month`, `Yearly (MM-DD)`, and `Nth Weekday of Month` (e.g., 1st Sunday of December), plus a live **Next Scheduled Event** countdown banner.
   - **Built-in Actions:** `Say Current Time` (`Overlay`, `Pause & Resume`, or `Queue` modes), `Play Track from Category`, `Switch Active Rotation`, `Enable / Disable Event`, `Enable / Disable Announcements`, `Set Rotation Separation`, `Set Silence Trimming`, `Scan Music Folder`, `Clean Missing Tracks`, `Set Volume`, and `Skip Current Track`.
-  - **External Script Hooks:** Runs PowerShell (`.ps1`), Batch (`.bat`), or Bash (`.sh`) scripts and parses JSON responses to queue tracks, switch rotations, toggle events/announcements, or update separation rules.
+  - **External Script Hooks:** Runs PowerShell (`.ps1`), Batch (`.bat`), or Bash (`.sh`) scripts with optional CLI arguments, pipes live playback state (`is_playing`, `remaining_sec`, `artist`, `title`, `category`) via `stdin`, and parses JSON responses on `stdout`.
 - **Text-to-Speech (TTS) DJ Announcements (`announcements.json`):**
   - Independent `Pre` and `Post` announcement intervals (e.g., pre-announce every 3rd song, back-announce every 5th song with a full list of `%recent_tracks%`).
   - Supports `Random` or `Sequential` template rotation and `Overlay` (auto-ducking music volume) or `Separate` playback styles.
@@ -89,6 +93,7 @@ Open your browser to **`http://localhost:8080`** (or the port configured in `con
 GoRadio automatically generates its configuration files on first launch (see `config.example.json` and `announcements.example.json` for reference), and all settings can also be edited directly from the **Settings** tab in the Web UI:
 
 - **`config.json`**: Stores database path, audio engine (`ffmpeg` or `mpv`), audio output device, crossfade duration, web port, auto-play behavior, multi-artist repeat splitting, master volume, `SayTime` folder path, TTS executable/arguments/voice, and silence trimming thresholds.
+- **`cartwall.json`**: Stores named multi-page Cartwall configurations, pad labels, custom colors, action types/parameters, and audio loop settings.
 - **`announcements.json`**: Stores DJ voice announcement templates, `Pre`/`Post` frequencies, category filters, and ducking volume.
 
 ### Supported Announcement Tokens
