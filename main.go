@@ -39,6 +39,8 @@ import (
     "syscall"
 )
 
+var version = "dev"
+
 func main() {
 	cfgFile := flag.String("config", "config.json", "Path to configuration file")
 	scanPath := flag.String("scan", "", "Directory path to scan for audio files")
@@ -51,10 +53,17 @@ func main() {
 	listDevs := flag.Bool("devices", false, "List available audio playback devices and exit")
 	deviceName := flag.String("device", "", "Audio output device name (overrides config.json)")
 	port := flag.Int("port", 0, "Port for the Web UI (overrides config.json)")
+	showVersion := flag.Bool("version", false, "Print GoRadio version and exit")
+
 	flag.Parse()
 
     startConsoleCapture()
     
+	if *showVersion {
+		fmt.Println("GoRadio", version)
+		os.Exit(0)
+	}
+
 	if *listDevs {
 		listAudioDevices()
 		return
@@ -99,9 +108,9 @@ func main() {
 		fmt.Println("Scan complete.")
 	}
 
-	// Start playback if -play was passed OR if auto_play is enabled (and we aren't just running a CLI scan/clean)
-	shouldPlay := *play || (cfg.AutoPlay && *scanPath == "" && !*clean)
-	if shouldPlay {
+	// Start server & playback engine unless running a one-off CLI scan/clean without -play
+	shouldRunServer := *play || (*scanPath == "" && !*clean)
+	if shouldRunServer {
 		engine := &PlayerEngine{volume: cfg.Volume, duckVol: -1}
 		shutdownCh := make(chan struct{})
 

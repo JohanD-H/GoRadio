@@ -20,13 +20,14 @@ func startWebServer(db *sql.DB, engine *PlayerEngine, port int, shutdownCh chan 
 	webRoot, _ := fs.Sub(webAssets, "web")
 	mux.Handle("/", http.FileServer(http.FS(webRoot)))
 
-	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"now_playing": engine.GetState(),
-			"queue":       engine.GetQueue(),
-		})
-	})
+    mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+	   w.Header().Set("Content-Type", "application/json")
+	   _ = json.NewEncoder(w).Encode(map[string]any{
+		  "version":     version,
+		  "now_playing": engine.GetState(),
+		  "queue":       engine.GetQueue(),
+	   })
+    })
 
 	mux.HandleFunc("/api/pause", func(w http.ResponseWriter, r *http.Request) {
 		engine.Pause()

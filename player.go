@@ -239,7 +239,7 @@ func pickTrackForStep(db *sql.DB, step RotationStep) (id int, path, artist, titl
 	return
 }
 
-func pickNextQueueItem(db *sql.DB, engine *PlayerEngine, stepIndex *int) (QueueItem, float64, bool) {
+func pickNextQueueItem(db *sql.DB, engine *PlayerEngine, stepIndex *int, autoPlay bool) (QueueItem, float64, bool) {
 	if queued, ok := engine.PopNext(); ok {
 		var duration float64
 		if queued.TrackID > 0 {
@@ -249,6 +249,11 @@ func pickNextQueueItem(db *sql.DB, engine *PlayerEngine, stepIndex *int) (QueueI
 			duration = probeDuration(queued.FilePath)
 		}
 		return queued, duration, true
+	}
+
+	// Priority queue is empty: stop here if Auto-Play is Off
+	if !autoPlay {
+		return QueueItem{}, 0, false
 	}
 
 	steps, err := getActiveRotationSteps(db)
@@ -324,9 +329,9 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			prefetched = nil
 		} else {
 			var ok bool
-			next, duration, ok = pickNextQueueItem(db, engine, &stepIndex)
+			next, duration, ok = pickNextQueueItem(db, engine, &stepIndex, appCfg.AutoPlay)
 			if !ok {
-				time.Sleep(5 * time.Second)
+				time.Sleep(500 * time.Millisecond)
 				continue
 			}
 
@@ -428,6 +433,16 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 								continue
 							}
 
+							st = engine.GetState()
+							if !st.IsPlaying || st.IsPaused || st.RemainingSec > fadeWindow || st.RemainingSec <= 0.2 {
+								continue
+							}
+
+							// Do not crossfade into another song if Auto-Play was turned off
+							if !loadConfig("config.json").AutoPlay {
+								return
+							}
+
 							// If a post-announcement is due for the current track, skip crossfade so it plays cleanly
 							annCfg := loadAnnouncements("announcements.json")
 							postDue := annCfg.Enabled && annCfg.PostEveryN > 0 && len(annCfg.Post) > 0 &&
@@ -437,11 +452,13 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 								return
 							}
 
-							// Peek at next track; only crossfade if file exists and pre-announcement is overlay/none
-							cand, candDur, ok := pickNextQueueItem(db, engine, &stepIndex)
+							// Peek at next track; only crossfade if queued or Auto-Play is ON
+							latestCfg := loadConfig("config.json")
+							cand, candDur, ok := pickNextQueueItem(db, engine, &stepIndex, latestCfg.AutoPlay)
 							if !ok {
 								return
 							}
+
 							if _, err := os.Stat(cand.FilePath); errors.Is(err, os.ErrNotExist) {
 								if cand.TrackID > 0 {
 									_, _ = db.Exec(`UPDATE tracks SET enabled = 0 WHERE id = ?`, cand.TrackID)
@@ -449,7 +466,6 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 								return
 							}
 
-							latestCfg := loadConfig("config.json")
 							cPreWav, cPreMode, cDuckVol := announcer.BuildPreAnnouncement(cand, latestCfg)
 							prefetched = &prefetchedTrack{
 								item:     cand,

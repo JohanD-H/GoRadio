@@ -27,6 +27,7 @@
           On Air
           <span id="np-cat" class="badge">-</span>
           <span id="np-paused" class="badge" style="display:none; color:#fbbc04;">PAUSED</span>
+          <span id="np-manual" class="badge" style="display:none; color:#f28b82;">MANUAL QUEUE</span>
         </h2>
         <div id="np-title" class="now-title">Stopped</div>
         <div id="np-artist" class="now-artist">-</div>
@@ -48,6 +49,7 @@
       <button id="btn-pause" onclick="togglePause()">Pause</button>
       <button class="primary" onclick="post('/api/skip')">Skip Track</button>
       <button onclick="post('/api/queue/clear')">Clear Priority Queue</button>
+      <button id="btn-autoplay" onclick="toggleAutoPlay()">Auto-Play: ...</button>
       <span style="margin-left:auto; display:flex; align-items:center; gap:6px;">
         <label for="vol-slider">Vol:</label>
         <input id="vol-slider" type="range" min="0" max="100" value="100"
@@ -613,6 +615,8 @@
     </div>
   </div>
 </div>
+
+<span id="app-version" style="font-size:0.8rem; opacity:0.65;"></span>
 
 <script src="/app.js"></script>
 </body>

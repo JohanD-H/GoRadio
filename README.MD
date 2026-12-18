@@ -9,6 +9,7 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
 - **Single-Binary Architecture:** Uses Go's `//go:embed` to bundle the entire 8-tab Web UI inside the executable and `modernc.org/sqlite` (pure Go, no CGO required) for zero-dependency deployment on Windows, Linux, and macOS.
 - **Live Broadcast Console & Universal Multi-Page Cartwall:**
   - Sticky top navigation bar with a high-visibility studio countdown timer, live volume slider, and priority queue view.
+  - **Live Auto-Play Toggle & Manual Queue Mode:** Switch between continuous rotation playback (**Auto-Play: ON**) and **Manual Queue Mode** (**Auto-Play: OFF**) directly from the Live console. When turned off, the current track finishes cleanly, any manually queued tracks play through, and GoRadio pauses automatic rotation with a clear `MANUAL QUEUE` indicator.
   - **Multi-Page Universal Cartwall (`cartwall.json`):** Create, rename, and switch between multiple named 24-pad cartwalls (e.g., per DJ or show) with custom pad colors, audio looping (`play_audio` instant overlay/bed), priority queuing (`queue_audio`), or one-click triggers for saved events, external scripts, rotations, categories, time announcements, and track skips.
   - **Live Console Logs Tab:** Mirrors `stdout` and `stderr` in real time inside the browser with color-coded highlighting and auto-scroll.
 - **Intelligent Rotation & Separation Engine:**
@@ -68,7 +69,7 @@ You can scan folders directly from the **Tracks** tab in the Web UI (using the b
 ### 3. Start On-Air Playback & Web UI
 
 ```bash
-./goradio -play
+./goradio
 ```
 
 Open your browser to **`http://localhost:8080`** (or the port configured in `config.json`).
@@ -79,7 +80,7 @@ Open your browser to **`http://localhost:8080`** (or the port configured in `con
 
 | Flag | Description |
 | :--- | :--- |
-| `-play` | Start the audio playback loop, event scheduler, and Web UI |
+| `-play` | Force Auto-Play ON at launch (overrides `auto_play: false` in `config.json`) |
 | `-scan <dir>` | Scan `<dir>` for audio files (`.mp3`, `.flac`, `.wav`, `.ogg`, `.m4a`) and exit |
 | `-category <name>` | Assign scanned tracks to `<name>` (optional; defaults to subfolder name) |
 | `-clean` | Remove missing/deleted files from `radio.db` before scanning |

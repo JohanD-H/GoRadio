@@ -1,4 +1,5 @@
 let isPaused = false;
+let isAutoPlay = false;
 let selectedRotID = 0;
 let editingStepID = 0;
 let currentSteps = [];
@@ -13,6 +14,46 @@ const mgrLimit = 100;
 let browserTargetInput = '';
 let browserDirsOnly = false;
 let browserParent = '';
+
+function renderAutoPlayButton() {
+  const btn = document.getElementById('btn-autoplay');
+  if (btn) {
+    btn.textContent = isAutoPlay ? 'Auto-Play: ON' : 'Auto-Play: OFF';
+    btn.className = isAutoPlay ? 'primary' : 'danger';
+  }
+
+  const badge = document.getElementById('np-manual');
+  if (badge) {
+    badge.style.display = isAutoPlay ? 'none' : 'inline-block';
+  }
+
+  const chk = document.getElementById('cfg-autoplay');
+  if (chk) chk.checked = isAutoPlay;
+}
+
+async function syncAutoPlayState() {
+  try {
+    const res = await fetch('/api/config');
+    const cfg = await res.json();
+    isAutoPlay = !!cfg.auto_play;
+    renderAutoPlayButton();
+  } catch (e) {}
+}
+
+async function toggleAutoPlay() {
+  const btn = document.getElementById('btn-autoplay');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch('/api/config');
+    const cfg = await res.json();
+    cfg.auto_play = !cfg.auto_play;
+    await post('/api/config', cfg);
+    isAutoPlay = !!cfg.auto_play;
+    renderAutoPlayButton();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
 
 async function importBackup(input) {
   const file = input.files[0];
@@ -214,7 +255,10 @@ async function refreshStatus() {
 
   const qBody = document.getElementById('queue-body');
   if (!data.queue || data.queue.length === 0) {
-    qBody.innerHTML = '<tr><td colspan="4">Queue empty (playing from rotation)</td></tr>';
+    const emptyMsg = isAutoPlay
+      ? 'Queue empty (playing from rotation)'
+      : 'Queue empty (Manual Queue Mode — Auto-Play is OFF)';
+    qBody.innerHTML = `<tr><td colspan="4">${emptyMsg}</td></tr>`;
   } else {
     qBody.innerHTML = data.queue.map((item, i) =>
       `<tr><td>${i + 1}</td><td><span class="badge">${item.category || '-'}</span></td><td>${item.artist}</td><td>${item.title}</td></tr>`
@@ -227,6 +271,11 @@ async function refreshStatus() {
     if (nextEventSeconds === 0 && document.getElementById('tab-events').classList.contains('active')) {
       setTimeout(loadEvents, 1200);
     }
+  }
+  
+  if (data.version) {
+    const el = document.getElementById('app-version');
+    if (el) el.textContent = `GoRadio ${data.version}`;
   }
 }
 
@@ -1057,6 +1106,10 @@ async function loadSettings() {
   if (cfg.audio_device && !devs.includes(cfg.audio_device)) {
     sel.innerHTML += `<option value="${cfg.audio_device}">${cfg.audio_device} (Offline)</option>`;
   }
+  
+  isAutoPlay = !!cfg.auto_play;
+  renderAutoPlayButton();
+
   sel.value = cfg.audio_device || '';
   document.getElementById('cfg-port').value = cfg.web_port || 8080;
   document.getElementById('cfg-autoplay').checked = !!cfg.auto_play;
@@ -1076,6 +1129,10 @@ async function loadSettings() {
 async function saveSettings() {
   const res = await fetch('/api/config');
   const cfg = await res.json();
+  
+  isAutoPlay = !!cfg.auto_play;
+  renderAutoPlayButton();
+
   cfg.audio_device = document.getElementById('cfg-device').value.trim();
   cfg.web_port = parseInt(document.getElementById('cfg-port').value) || 8080;
   cfg.auto_play = document.getElementById('cfg-autoplay').checked;
@@ -1400,6 +1457,14 @@ async function updateCartPadFormUI() {
   }
 }
 
+function closeCartPadModal() {
+  editingCartSlot = 0;
+  const modal = document.getElementById('cw-modal');
+  if (modal) {
+    modal.style.display = 'none';
+  }
+}
+
 setInterval(refreshStatus, 1000);
 setInterval(() => {
   if (document.getElementById('tab-logs')?.classList.contains('active')) {
@@ -1408,4 +1473,5 @@ setInterval(() => {
 }, 2000);
 loadCartwall();
 refreshStatus();
+syncAutoPlayState();
 updateEventFormUI();

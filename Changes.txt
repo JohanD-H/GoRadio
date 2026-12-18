@@ -1,40 +1,42 @@
-Items prefixed with "X - " are completed
+Completed items:
 
-X - Limit how often (minutes, hours, days, weeks,..) a song title may repeat (Example: Who wants to listen to "I'm dreaming of a white Christmas" versions 10 in a row).
-X - Limit how often (minutes, hours, days, weeks,..) an artist may repeat.
-X - Limit how often (minutes, hours, days, weeks,..) an artist/title combination may repeat.
-X - If a song has multiple artists, should each artist be considered a seperate entry for repeat limiting Yes/No?
-X - Rename rotation rules
-X - Deleting categories
-X - Renaming categories
-X - Pagination: Pages in Track Manager plus a count of total indication, like: 100/9690
-X - Editing/Renaming existing events
-X - Allow repeating events on a (minute, hour, day, week, yearly) schedule, don't forget things like 1 day of the month, last day of the month, first day of the year, etc.
-X - Script path should be an os file select?
-X - Time announcements
-X - Scan music folder via Web UI should invoke an os folder selection? Category should allow pull down or new?
-X - Allow events to be enabled/disabled without having to delete them
-X - Last 10% of a audio file should show red in the WebUI progress bar to indicate end of song is close
-X - Use text to speech, to announce pre and post song Title/Artist.
-X - Library search should allow selecting a Category, i.e. only show me Christmas....
-X - Save Volume setting in config.json
-X - Library Search & Play Next - X in the search bar to clear the field!
-X - Add custom rotation, i.e. so user can create a custom SQL statement.
-X - Ctrl-C handler, Shutdown/Restart from Web UI
-X - Allow Artist seperation, Title Seperation and Track Seperation to be changed in scripts and events for a rotation.
-X - Enable/Disable song announcements
-X - Added event option for Every nth weekday, allow to not specify year, so mm/dd happens yearly automatically.
-X - Added Skip beginning and/or end silence in audio files setting. Can also be controlled via events/scripts. 
-X - Settings export/import option
-X - Fixed running multiple event at the same time caused errrors
-X - Running in background is documented in the README.MD
-X - Scripts: GetWeather.example.ps1 and GetWeatherAlerts.example.ps1
-X - Crossfading between songs
-X - Changed code and the GetWeather-NOAA.example.ps1 and GetQWeather-OpenMetweo.example.ps1, arguments can be give to scripts,
-    for GetWeather: -Mode prepare or -Mode queue. This way weather data can be retrieved ahead to time and queue on the whole
-    hour without delay!
-X - Added GetNPRNews.example.ps1 and Invoke_TopOfTheHour.example.ps1, allow for odd and even hour schedulling.
-X - Added Log tab in WebUI, reworked the Live & Priority Queue, Rotations and Events tabs
-X - Card wall added, and included into the Export/Import functions.
+Limit how often (minutes, hours, days, weeks,..) a song title may repeat (Example: Who wants to listen to "I'm dreaming of a white Christmas" versions 10 in a row).
+Limit how often (minutes, hours, days, weeks,..) an artist may repeat.
+Limit how often (minutes, hours, days, weeks,..) an artist/title combination may repeat.
+If a song has multiple artists, should each artist be considered a seperate entry for repeat limiting Yes/No?
+Rename rotation rules
+Deleting categories
+Renaming categories
+Pagination: Pages in Track Manager plus a count of total indication, like: 100/9690
+Editing/Renaming existing events
+Allow repeating events on a (minute, hour, day, week, yearly) schedule, don't forget things like 1 day of the month, last day of the month, first day of the year, etc.
+Script path should be an os file select?
+Time announcements
+Scan music folder via Web UI should invoke an os folder selection? Category should allow pull down or new?
+Allow events to be enabled/disabled without having to delete them
+Last 10% of a audio file should show red in the WebUI progress bar to indicate end of song is close
+Use text to speech, to announce pre and post song Title/Artist.
+Library search should allow selecting a Category, i.e. only show me Christmas....
+Save Volume setting in config.json
+Library Search & Play Next - X in the search bar to clear the field!
+Add custom rotation, i.e. so user can create a custom SQL statement.
+Ctrl-C handler, Shutdown/Restart from Web UI
+Allow Artist seperation, Title Seperation and Track Seperation to be changed in scripts and events for a rotation.
+Enable/Disable song announcements
+Added event option for Every nth weekday, allow to not specify year, so mm/dd happens yearly automatically.
+Added Skip beginning and/or end silence in audio files setting. Can also be controlled via events/scripts. 
+Settings export/import option
+Fixed running multiple event at the same time caused errrors
+Running in background is documented in the README.MD
+Scripts: GetWeather.example.ps1 and GetWeatherAlerts.example.ps1
+Crossfading between songs
+Changed code and the GetWeather-NOAA.example.ps1 and GetQWeather-OpenMetweo.example.ps1, arguments can be give to scripts,
+for GetWeather: -Mode prepare or -Mode queue. This way weather data can be retrieved ahead to time and queue on the whole
+hour without delay!
+Added GetNPRNews.example.ps1 and Invoke_TopOfTheHour.example.ps1, allow for odd and even hour schedulling.
+Added Log tab in WebUI, reworked the Live & Priority Queue, Rotations and Events tabs
+Card wall added, and included into the Export/Import functions.
 
+To implement:
 History amount selectable, 25, 50, 75, custom?
+
