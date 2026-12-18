@@ -167,6 +167,41 @@ To prevent network delays or TTS rendering from stalling playback at the top of 
 | **`:00`** | Odd Hours | `Invoke-TopOfTheHour.example.ps1 -IncludeNews` | Queues `Jingle` → `News` → `Jingle` → `Weather` → `Jingle` (skips if >15 min remain on current track; plays offline fallback if stale) |
 | **`:00`** | Even Hours | `Invoke-TopOfTheHour.example.ps1` | Queues `Jingle` → `Weather` → `Jingle` |
 
+---
+
+## Building from Source
+
+GoRadio is written in pure Go and can be cross-compiled for Windows, Linux, and macOS from any platform without external C dependencies (`CGO_ENABLED=0`). All commands below include `-ldflags="-s -w"` to strip debug symbols and minimize binary size—ideal for space-constrained devices like the Raspberry Pi.
+
+### Windows (PowerShell)
+Using PowerShell subshells (`& { ... }`) ensures environment variables do not persist in your terminal session after building:
+
+| Target OS | Architecture | Command |
+| :--- | :--- | :--- |
+| **Windows** | 64-bit (`amd64`) | `& { $env:GOOS="windows"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"; go build -ldflags="-s -w" -o goradio-windows-amd64.exe }` |
+| **Linux** | 64-bit (`amd64`) | `& { $env:GOOS="linux"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"; go build -ldflags="-s -w" -o goradio-linux-amd64 }` |
+| **Linux (Raspberry Pi 3/4/5, Zero 2 W)** | 64-bit (`arm64`) | `& { $env:GOOS="linux"; $env:GOARCH="arm64"; $env:CGO_ENABLED="0"; go build -ldflags="-s -w" -o goradio-linux-arm64 }` |
+| **Linux (Raspberry Pi 2, 32-bit OS)** | 32-bit (`armv7`) | `& { $env:GOOS="linux"; $env:GOARCH="arm"; $env:GOARM="7"; $env:CGO_ENABLED="0"; go build -ldflags="-s -w" -o goradio-linux-armv7 }` |
+| **macOS (Apple Silicon)** | M1–M4 (`arm64`) | `& { $env:GOOS="darwin"; $env:GOARCH="arm64"; $env:CGO_ENABLED="0"; go build -ldflags="-s -w" -o goradio-macos-arm64 }` |
+| **macOS (Intel)** | 64-bit (`amd64`) | `& { $env:GOOS="darwin"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"; go build -ldflags="-s -w" -o goradio-macos-amd64 }` |
+
+### Linux / macOS (Bash / Zsh)
+
+| Target OS | Architecture | Command |
+| :--- | :--- | :--- |
+| **Windows** | 64-bit (`amd64`) | `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o goradio-windows-amd64.exe` |
+| **Linux** | 64-bit (`amd64`) | `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o goradio-linux-amd64` |
+| **Linux (Raspberry Pi 3/4/5, Zero 2 W)** | 64-bit (`arm64`) | `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w" -o goradio-linux-arm64` |
+| **Linux (Raspberry Pi 2, 32-bit OS)** | 32-bit (`armv7`) | `GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -ldflags="-s -w" -o goradio-linux-armv7` |
+| **macOS (Apple Silicon)** | M1–M4 (`arm64`) | `GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w" -o goradio-macos-arm64` |
+| **macOS (Intel)** | 64-bit (`amd64`) | `GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o goradio-macos-amd64` |
+
+> **Note for macOS Users:** Because cross-compiled binaries are not signed with an Apple Developer certificate, macOS Gatekeeper may block the app on first launch. To allow execution, run:
+> ```bash
+> chmod +x goradio-macos-*
+> xattr -d com.apple.quarantine goradio-macos-*
+> ```
+> **For the very oldest ARMv6 Raspberry Pi models:** For the very oldest ARMv6 Raspberry Pi models—such as the original Raspberry Pi 1 or original Pi Zero—swap GOARM="7" for GOARM="6"
 
 ---
 

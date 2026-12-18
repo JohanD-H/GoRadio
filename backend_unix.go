@@ -75,10 +75,6 @@ func playPCMStream(r io.Reader, deviceName string, getVol func() int, isStopped 
 	}
 }
 
-func defaultMPVIPCPath() string {
-	return filepath.Join(os.TempDir(), fmt.Sprintf("goradio-mpv-%d.sock", os.Getpid()))
-}
-
 func resolveMPVDevice(deviceName string) string {
 	if runtime.GOOS == "darwin" {
 		return "coreaudio/" + deviceName

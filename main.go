@@ -13,13 +13,15 @@
     To compile:
 
     # Windows 64-bit
-    $env:GOOS="windows"; $env:GOARCH="amd64"; go build -o goradio-windows.exe
+    $env:GOOS="windows"; $env:GOARCH="amd64"; $env:CGO_ENABLED="1"; go build -o goradio-windows.exe
 
     # Linux 64-bit
-    $env:GOOS="linux"; $env:GOARCH="amd64"; go build -o goradio-linux
+    $env:GOOS="linux"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"; go build -o goradio-linux
 
-    # macOS (Apple Silicon & Intel)
-    $env:GOOS="darwin"; $env:GOARCH="arm64"; go build -o goradio-macos-arm64
+    # macOS (Apple Silicon)
+    & { $env:GOOS="darwin"; $env:GOARCH="arm64"; $env:CGO_ENABLED="0"; go build -o goradio-macos-arm64 }
+    # macOS (Intel)
+    & { $env:GOOS="darwin"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"; go build -o goradio-macos-amd64 }
     
     // @{ silence = @{ trim_start = $true; trim_end = $true; threshold_db = -48 } } | ConvertTo-Json -Compress)
 
