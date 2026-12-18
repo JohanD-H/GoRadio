@@ -15,14 +15,17 @@ param(
 $ErrorActionPreference = "Stop"
 
 function Speak-FallbackWav([string]$Text, [string]$TargetWav) {
-    $stamp   = (Get-Date).ToString("yyyyMMdd_HHmmss_fff")
-    $tempTxt = "$env:TEMP\goradio_fb_$stamp.txt"
-    [System.IO.File]::WriteAllText($tempTxt, $Text, [System.Text.Encoding]::UTF8)
+    $stamp     = (Get-Date).ToString("yyyyMMdd_HHmmss_fff")
+    $tempTxt   = "$env:TEMP\goradio_fb_$stamp.txt"
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($tempTxt, $Text, $utf8NoBom)
 
     try {
         if (Test-Path $BalconPath) {
-            $proc = Start-Process -FilePath $BalconPath -ArgumentList @("-n", $Voice, "-f", $tempTxt, "-w", $TargetWav) -NoNewWindow -PassThru
-            if (-not $proc.WaitForExit(30000)) { $proc.Kill(); throw "balcon.exe timed out" }
+            & $BalconPath -n $Voice -f $tempTxt -enc utf8 -w $TargetWav | Out-Null
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $TargetWav)) {
+                throw "balcon.exe failed (exit $LASTEXITCODE)"
+            }
         } else {
             Add-Type -AssemblyName System.Speech
             $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer

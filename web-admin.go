@@ -270,6 +270,11 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 		}
 	})
 
+	mux.HandleFunc("/api/events/next", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(getNextScheduledEvents(db))
+	})
+
 	// Run event immediately on demand
 	mux.HandleFunc("/api/events/run", func(w http.ResponseWriter, r *http.Request) {
 		id, _ := strconv.Atoi(r.URL.Query().Get("id"))
@@ -860,6 +865,16 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 
 		w.WriteHeader(http.StatusOK)
 	})
+    
+    mux.HandleFunc("/api/logs", func(w http.ResponseWriter, r *http.Request) {
+        if r.Method == http.MethodDelete {
+            appConsole.Clear()
+            w.WriteHeader(http.StatusNoContent)
+            return
+        }
+        w.Header().Set("Content-Type", "application/json")
+        _ = json.NewEncoder(w).Encode(appConsole.GetLines())
+    })
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

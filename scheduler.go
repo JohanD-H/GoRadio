@@ -62,6 +62,69 @@ type ScheduledEvent struct {
 	Enabled       bool   `json:"enabled"`
 }
 
+type NextEventInfo struct {
+	Names      []string `json:"names"`
+	NextRunAt  string   `json:"next_run_at"`
+	SecondsIn  int      `json:"seconds_in"`
+}
+
+func getNextScheduledEvents(db *sql.DB) NextEventInfo {
+	rows, err := db.Query(`
+		SELECT id, name, schedule_type, schedule_value, action_type, action_param, enabled
+		FROM events WHERE enabled = 1
+	`)
+	if err != nil {
+		return NextEventInfo{}
+	}
+	defer rows.Close()
+
+	var events []ScheduledEvent
+	for rows.Next() {
+		var ev ScheduledEvent
+		var en int
+		if rows.Scan(&ev.ID, &ev.Name, &ev.ScheduleType, &ev.ScheduleValue, &ev.ActionType, &ev.ActionParam, &en) == nil {
+			ev.Enabled = en == 1
+			events = append(events, ev)
+		}
+	}
+	if len(events) == 0 {
+		return NextEventInfo{}
+	}
+
+	now := time.Now()
+	startMin := now.Truncate(time.Minute).Add(time.Minute)
+
+	// Check next 45 days minute-by-minute (~64,800 iterations, < 2ms in Go)
+	maxMins := 45 * 24 * 60
+	for i := 0; i < maxMins; i++ {
+		cand := startMin.Add(time.Duration(i) * time.Minute)
+		var matched []string
+		for _, ev := range events {
+			if isEventDue(cand, ev.ScheduleType, ev.ScheduleValue) {
+				matched = append(matched, ev.Name)
+			}
+		}
+		if len(matched) > 0 {
+			dayLabel := cand.Format("Mon, Jan 2")
+			if cand.Format("2006-01-02") == now.Format("2006-01-02") {
+				dayLabel = "Today"
+			} else if cand.Format("2006-01-02") == now.AddDate(0, 0, 1).Format("2006-01-02") {
+				dayLabel = "Tomorrow"
+			}
+			secs := int(cand.Sub(now).Seconds())
+			if secs < 0 {
+				secs = 0
+			}
+			return NextEventInfo{
+				Names:     matched,
+				NextRunAt: fmt.Sprintf("%s at %s", dayLabel, cand.Format("15:04")),
+				SecondsIn: secs,
+			}
+		}
+	}
+	return NextEventInfo{}
+}
+
 func applySilenceUpdate(upd ScriptSilenceUpdate) {
 	cfg := loadConfig("config.json")
 	if upd.TrimStart != nil {

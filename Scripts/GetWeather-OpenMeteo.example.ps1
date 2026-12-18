@@ -70,18 +70,18 @@ function Get-WmoDescription([int]$Code) {
 }
 
 function Speak-TextToWav([string]$Text, [string]$TargetWav) {
-    $stamp   = (Get-Date).ToString("yyyyMMdd_HHmmss_fff")
-    $tempTxt = "$env:TEMP\goradio_weather_$stamp.txt"
-    $rawWav  = "$env:TEMP\goradio_weather_raw_$stamp.wav"
-    $normWav = "$env:TEMP\goradio_weather_norm_$stamp.wav"
-    [System.IO.File]::WriteAllText($tempTxt, $Text, [System.Text.Encoding]::UTF8)
+    $stamp     = (Get-Date).ToString("yyyyMMdd_HHmmss_fff")
+    $tempTxt   = "$env:TEMP\goradio_weather_$stamp.txt"
+    $rawWav    = "$env:TEMP\goradio_weather_raw_$stamp.wav"
+    $normWav   = "$env:TEMP\goradio_weather_norm_$stamp.wav"
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($tempTxt, $Text, $utf8NoBom)
 
     try {
         if (Test-Path $BalconPath) {
-            $proc = Start-Process -FilePath $BalconPath -ArgumentList @("-n", $Voice, "-f", $tempTxt, "-w", $rawWav) -NoNewWindow -PassThru
-            if (-not $proc.WaitForExit(30000)) {
-                $proc.Kill()
-                throw "balcon.exe timed out after 30 seconds"
+            & $BalconPath -n $Voice -f $tempTxt -enc utf8 -w $rawWav | Out-Null
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $rawWav)) {
+                throw "balcon.exe failed (exit $LASTEXITCODE)"
             }
         } else {
             Add-Type -AssemblyName System.Speech
@@ -92,14 +92,8 @@ function Speak-TextToWav([string]$Text, [string]$TargetWav) {
             $synth.Dispose()
         }
 
-        # Normalize loudness to -16 LUFS to match NPR News
-        if (Test-Path $FfmpegPath) {
-            $ffArgs = @("-loglevel", "error", "-i", $rawWav, "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "44100", "-y", $normWav)
-            $proc = Start-Process -FilePath $FfmpegPath -ArgumentList $ffArgs -NoNewWindow -PassThru
-            if (-not $proc.WaitForExit(30000)) {
-                $proc.Kill()
-                throw "ffmpeg loudnorm timed out after 30 seconds"
-            }
+        if (Get-Command $FfmpegPath -ErrorAction SilentlyContinue) {
+            & $FfmpegPath -loglevel error -i $rawWav -af "loudnorm=I=-16:TP=-1.5:LRA=11" -ar 44100 -y $normWav
             Move-Item -Path $normWav -Destination $TargetWav -Force
         } else {
             Move-Item -Path $rawWav -Destination $TargetWav -Force

@@ -51,6 +51,8 @@ func main() {
 	port := flag.Int("port", 0, "Port for the Web UI (overrides config.json)")
 	flag.Parse()
 
+    startConsoleCapture()
+    
 	if *listDevs {
 		listAudioDevices()
 		return

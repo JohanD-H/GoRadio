@@ -4,6 +4,8 @@ let editingStepID = 0;
 let currentSteps = [];
 let editingEventID = 0;
 let currentEvents = [];
+let nextEventAtLabel = '';
+let nextEventSeconds = -1;
 let allCategories = [];
 let mgrPage = 1;
 let mgrTotal = 0;
@@ -46,17 +48,51 @@ async function shutdownServer() {
   document.body.innerHTML = '<div style="text-align:center; margin-top:80px; color:#e4e6eb;"><h2>GoRadio has shut down cleanly.</h2><p>You can close this browser tab.</p></div>';
 }
 
+function escHtml(str) {
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+async function loadConsoleLogs() {
+  const res = await fetch('/api/logs');
+  const lines = (await res.json()) || [];
+  const box = document.getElementById('console-log-box');
+  if (!box) return;
+
+  box.innerHTML = lines.map(line => {
+    const safe = escHtml(line);
+    if (/error|failed|missing/i.test(line)) {
+      return `<div style="color:#f28b82;">${safe}</div>`;
+    }
+    if (/Now Playing:/i.test(line)) {
+      return `<div style="color:#8ab4f8;">${safe}</div>`;
+    }
+    if (/Executing Event:|Triggering Event:|Event '/i.test(line)) {
+      return `<div style="color:#81c995;">${safe}</div>`;
+    }
+    return `<div>${safe}</div>`;
+  }).join('');
+
+  if (document.getElementById('log-autoscroll')?.checked) {
+    box.scrollTop = box.scrollHeight;
+  }
+}
+
+async function clearConsoleLogs() {
+  await fetch('/api/logs', { method: 'DELETE' });
+  loadConsoleLogs();
+}
+
 function showTab(name) {
   document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.nav button').forEach(el => el.classList.remove('active'));
   document.getElementById('tab-' + name).classList.add('active');
   document.getElementById('btn-' + name).classList.add('active');
 
-  if (name === 'live') { loadLiveCategories(); }
   if (name === 'rotations') { loadCategories(); loadRotations(); }
   if (name === 'events') { loadEvents(); }
   if (name === 'stats') { loadStats(); }
   if (name === 'tracks') { loadTrackManager(); pollScanStatus(); }
+  if (name === 'logs') { loadConsoleLogs(); }
   if (name === 'settings') { loadSettings(); loadAnnouncements(); }
 }
 
@@ -151,11 +187,11 @@ async function refreshStatus() {
   fill.style.backgroundColor = (pct >= 90) ? '#ea4335' : '#8ab4f8';
 
   document.getElementById('np-elapsed').textContent = fmt(el);
+  document.getElementById('np-duration').textContent = fmt(dur);
   const remEl = document.getElementById('np-remaining');
   remEl.textContent = '-' + fmt(np.remaining_sec);
   const isEnding = (pct >= 90) || (np.is_playing && np.remaining_sec > 0 && np.remaining_sec <= 15);
-  remEl.style.color = isEnding ? '#ea4335' : '#b0b3b8';
-  remEl.style.fontWeight = isEnding ? 'bold' : 'normal';
+  remEl.style.color = isEnding ? '#ea4335' : '#e4e6eb';
 
   const slider = document.getElementById('vol-slider');
   if (!volDragging && document.activeElement !== slider && typeof np.volume === 'number') {
@@ -171,27 +207,14 @@ async function refreshStatus() {
       `<tr><td>${i + 1}</td><td><span class="badge">${item.category || '-'}</span></td><td>${item.artist}</td><td>${item.title}</td></tr>`
     ).join('');
   }
-}
-
-async function loadLiveCategories() {
-  const res = await fetch('/api/categories');
-  const cats = (await res.json()) || [];
-  const sel = document.getElementById('search-cat-filter');
-  const cur = sel.value || '0';
-  sel.innerHTML = '<option value="0">All Categories</option>' +
-    cats.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
-  sel.value = cur;
-}
-
-async function searchTracks() {
-  const q = document.getElementById('search-box').value;
-  const cat = document.getElementById('search-cat-filter').value || '0';
-  const res = await fetch(`/api/tracks?q=${encodeURIComponent(q)}&category_id=${cat}`);
-  const tracks = await res.json();
-  document.getElementById('search-body').innerHTML = (tracks || []).map(t =>
-    `<tr><td>${t.artist}</td><td>${t.title}</td><td>${t.category || '-'}</td><td>${t.play_count}</td>
-     <td><button onclick="post('/api/queue/add?id=${t.id}')">Play Next</button></td></tr>`
-  ).join('');
+  
+  if (nextEventSeconds > 0) {
+    nextEventSeconds--;
+    renderNextEventCountdown();
+    if (nextEventSeconds === 0 && document.getElementById('tab-events').classList.contains('active')) {
+      setTimeout(loadEvents, 1200);
+    }
+  }
 }
 
 async function loadCategories() {
@@ -246,7 +269,7 @@ async function deleteRotation(id) {
   await fetch('/api/rotations?id=' + id, { method: 'DELETE' });
   if (selectedRotID === id) {
     selectedRotID = 0;
-    document.getElementById('steps-card').style.display = 'none';
+    closeStepsListModal();
   }
   loadRotations();
 }
@@ -255,8 +278,14 @@ function selectRotation(id, name) {
   selectedRotID = id;
   cancelEditStep();
   document.getElementById('selected-rot-name').textContent = name;
-  document.getElementById('steps-card').style.display = 'block';
+  document.getElementById('steps-list-modal').style.display = 'flex';
   loadSteps();
+}
+
+function closeStepsListModal() {
+  closeStepModal();
+  selectedRotID = 0;
+  document.getElementById('steps-list-modal').style.display = 'none';
 }
 
 function fmtDurationMin(mins) {
@@ -294,10 +323,32 @@ async function loadSteps() {
   ).join('');
 }
 
+function openAddStepModal() {
+  editingStepID = 0;
+  const nextOrder = currentSteps.length > 0
+    ? Math.max(...currentSteps.map(s => s.step_order || 0)) + 1
+    : 1;
+  document.getElementById('step-modal-title').textContent = 'Add Rotation Step';
+  document.getElementById('step-order').value = nextOrder;
+  document.getElementById('step-mode').value = 'least_recently_played';
+  document.getElementById('step-art-val').value = 60;
+  document.getElementById('step-art-unit').value = '1';
+  document.getElementById('step-title-val').value = 2;
+  document.getElementById('step-title-unit').value = '60';
+  document.getElementById('step-trk-val').value = 4;
+  document.getElementById('step-trk-unit').value = '60';
+  document.getElementById('step-custom-sql').value = '';
+  toggleCustomSQLBox();
+
+  document.getElementById('btn-save-step').textContent = 'Add Step';
+  document.getElementById('step-modal').style.display = 'flex';
+}
+
 function editStep(idx) {
   const s = currentSteps[idx];
   if (!s) return;
   editingStepID = s.id;
+  document.getElementById('step-modal-title').textContent = 'Edit Rotation Step #' + s.step_order;
   document.getElementById('step-order').value = s.step_order;
   document.getElementById('step-cat').value = s.category_id;
   document.getElementById('step-mode').value = s.selection_mode;
@@ -314,19 +365,20 @@ function editStep(idx) {
   document.getElementById('step-trk-val').value = trk.val;
   document.getElementById('step-trk-unit').value = trk.unit;
 
-  document.getElementById('btn-save-step').textContent = 'Save Changes';
-  document.getElementById('btn-cancel-step').style.display = 'inline-block';
-  
   document.getElementById('step-custom-sql').value = s.custom_sql || '';
   toggleCustomSQLBox();
+
+  document.getElementById('btn-save-step').textContent = 'Save Changes';
+  document.getElementById('step-modal').style.display = 'flex';
+}
+
+function closeStepModal() {
+  editingStepID = 0;
+  document.getElementById('step-modal').style.display = 'none';
 }
 
 function cancelEditStep() {
-  editingStepID = 0;
-  document.getElementById('btn-save-step').textContent = 'Add Step';
-  document.getElementById('btn-cancel-step').style.display = 'none';
-  document.getElementById('step-custom-sql').value = '';
-  toggleCustomSQLBox(); 
+  closeStepModal();
 }
 
 async function saveStep() {
@@ -352,8 +404,7 @@ async function saveStep() {
     body: JSON.stringify(payload)
   });
 
-  if (editingStepID === 0) document.getElementById('step-order').value = payload.step_order + 1;
-  cancelEditStep();
+  closeStepModal();
   loadSteps();
 }
 
@@ -452,10 +503,40 @@ function browseEventParam() {
   openBrowser('ev-param-text', at === 'scan_folder' || at === 'say_time');
 }
 
+function renderNextEventCountdown() {
+  const nextTimeEl = document.getElementById('next-ev-time');
+  if (!nextTimeEl || nextEventSeconds < 0 || !nextEventAtLabel) return;
+  const mins = Math.floor(nextEventSeconds / 60);
+  const secs = nextEventSeconds % 60;
+  const rel = mins >= 60
+    ? `in ${Math.floor(mins / 60)}h ${mins % 60}m`
+    : (mins > 0 ? `in ${mins}m ${secs}s` : `in ${secs}s`);
+  nextTimeEl.textContent = `${nextEventAtLabel} (${rel})`;
+}
+
 async function loadEvents() {
-  const [evRes, logRes] = await Promise.all([fetch('/api/events'), fetch('/api/event-logs')]);
+  const [evRes, logRes, nextRes] = await Promise.all([
+    fetch('/api/events'),
+    fetch('/api/event-logs'),
+    fetch('/api/events/next')
+  ]);
   currentEvents = (await evRes.json()) || [];
   const logs = (await logRes.json()) || [];
+  const nextEv = await nextRes.json();
+
+  const nextNameEl = document.getElementById('next-ev-name');
+  const nextTimeEl = document.getElementById('next-ev-time');
+  if (nextEv && nextEv.names && nextEv.names.length > 0) {
+    nextNameEl.textContent = nextEv.names.join(', ');
+    nextEventAtLabel = nextEv.next_run_at;
+    nextEventSeconds = nextEv.seconds_in || 0;
+    renderNextEventCountdown();
+  } else {
+    nextEventAtLabel = '';
+    nextEventSeconds = -1;
+    nextNameEl.textContent = 'No enabled events';
+    nextTimeEl.textContent = '-';
+  }
 
   document.getElementById('events-body').innerHTML = currentEvents.map((e, idx) =>
     `<tr>
@@ -483,15 +564,45 @@ async function loadEvents() {
   }).join('');
 }
 
+async function openAddEventModal() {
+  editingEventID = 0;
+  document.getElementById('event-modal-title').textContent = 'Add Scheduled Event';
+  document.getElementById('ev-name').value = '';
+  document.getElementById('ev-sched-type').value = 'daily';
+  document.getElementById('ev-sched-val').value = '';
+  document.getElementById('ev-sched-date').value = '';
+  document.querySelectorAll('.ev-day').forEach(cb => cb.checked = false);
+  document.getElementById('ev-action-type').value = 'script';
+  document.getElementById('ev-param-text').value = '';
+  document.getElementById('ev-scan-cat').value = '';
+  document.getElementById('ev-enabled').checked = true;
+  document.getElementById('btn-save-ev').textContent = 'Add Event';
+
+  await updateEventFormUI();
+  document.getElementById('event-modal').style.display = 'flex';
+}
+
+function closeEventModal() {
+  editingEventID = 0;
+  document.getElementById('event-modal').style.display = 'none';
+}
+
+function cancelEditEvent() {
+  closeEventModal();
+}
+
 async function editEvent(idx) {
   const e = currentEvents[idx];
   if (!e) return;
   editingEventID = e.id;
 
+  document.getElementById('event-modal-title').textContent = 'Edit Scheduled Event';
   document.getElementById('ev-name').value = e.name;
   document.getElementById('ev-sched-type').value = e.schedule_type || 'daily';
   document.getElementById('ev-action-type').value = e.action_type || 'script';
   document.getElementById('ev-enabled').checked = !!e.enabled;
+  document.getElementById('btn-save-ev').textContent = 'Save Changes';
+  document.getElementById('event-modal').style.display = 'flex';
 
   await updateEventFormUI();
 
@@ -742,6 +853,19 @@ function changePage(delta) {
   if (next >= 1 && next <= maxPage) loadManagedTracks(next);
 }
 
+async function queueTrackFromManager(id, btn) {
+  await post('/api/queue/add?id=' + id);
+  if (btn) {
+    const orig = btn.textContent;
+    btn.textContent = 'Queued!';
+    btn.disabled = true;
+    setTimeout(() => {
+      btn.textContent = orig;
+      btn.disabled = false;
+    }, 1000);
+  }
+}
+
 async function loadManagedTracks(page) {
   if (page) mgrPage = page;
   document.getElementById('select-all-tracks').checked = false;
@@ -765,7 +889,15 @@ async function loadManagedTracks(page) {
     const opts = allCategories.map(c =>
       `<option value="${c.id}" ${c.id === t.category_id ? 'selected' : ''}>${c.name}</option>`
     ).join('');
-    return `<tr><td><input type="checkbox" class="track-chk" value="${t.id}"></td><td>${t.artist}</td><td>${t.title}</td><td><select onchange="updateTrack(${t.id}, this.value, ${t.enabled})">${opts}</select></td><td><input type="checkbox" ${t.enabled ? 'checked' : ''} onchange="updateTrack(${t.id}, ${t.category_id}, this.checked)"></td><td>${t.play_count}</td></tr>`;
+    return `<tr>
+      <td><input type="checkbox" class="track-chk" value="${t.id}"></td>
+      <td>${t.artist}</td>
+      <td>${t.title}</td>
+      <td><select onchange="updateTrack(${t.id}, this.value, ${t.enabled})">${opts}</select></td>
+      <td><input type="checkbox" ${t.enabled ? 'checked' : ''} onchange="updateTrack(${t.id}, ${t.category_id}, this.checked)"></td>
+      <td>${t.play_count}</td>
+      <td><button onclick="queueTrackFromManager(${t.id}, this)">Play Next</button></td>
+    </tr>`;
   }).join('');
 }
 
@@ -1002,7 +1134,10 @@ async function saveAnnouncements() {
 }
 
 setInterval(refreshStatus, 1000);
+setInterval(() => {
+  if (document.getElementById('tab-logs')?.classList.contains('active')) {
+    loadConsoleLogs();
+  }
+}, 2000);
 refreshStatus();
-searchTracks();
-loadLiveCategories();
 updateEventFormUI();
