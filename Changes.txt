@@ -36,6 +36,7 @@ hour without delay!
 Added GetNPRNews.example.ps1 and Invoke_TopOfTheHour.example.ps1, allow for odd and even hour schedulling.
 Added Log tab in WebUI, reworked the Live & Priority Queue, Rotations and Events tabs
 Card wall added, and included into the Export/Import functions.
+Button to turn off Auto-Play, make manual play a option too.
 
 To implement:
 History amount selectable, 25, 50, 75, custom?
