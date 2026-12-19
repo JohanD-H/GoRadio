@@ -72,6 +72,20 @@ func appendFadeFilter(baseAF string, fadeInSec float64) string {
 	return baseAF + "," + fade
 }
 
+func appendOutputGain(baseAF string, gainDB float64) string {
+	if gainDB <= 0 {
+		return baseAF
+	}
+	if gainDB > 24 {
+		gainDB = 24
+	}
+	gainFilter := fmt.Sprintf("volume=%.1fdB,alimiter=limit=0.98:attack=2:release=40", gainDB)
+	if baseAF == "" {
+		return gainFilter
+	}
+	return baseAF + "," + gainFilter
+}
+
 func getActiveRotationSteps(db *sql.DB) ([]RotationStep, error) {
 	rows, err := db.Query(`
 		SELECT rs.category_id, c.name, rs.selection_mode,
@@ -400,10 +414,15 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			if next.TrackID > 0 {
 				silenceAF = buildSilenceFilter(appCfg)
 			}
+			silenceAF = ""
+			if next.TrackID > 0 {
+				silenceAF = buildSilenceFilter(appCfg)
+			}
 			if offset <= 0.5 && incomingFadeSec > 0 {
 				silenceAF = appendFadeFilter(silenceAF, incomingFadeSec)
 				incomingFadeSec = 0
 			}
+			silenceAF = appendOutputGain(silenceAF, appCfg.OutputGainDB)
 
 			overlayPath := ""
 			var wavDur float64
@@ -511,7 +530,7 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 
 			playDoneCh := make(chan error, 1)
 			go func() {
-				playDoneCh <- backend.Play(next.FilePath, offset, silenceAF, overlayPath, wavDur, duckVol, deviceName, getScaledVol)
+				playDoneCh <- backend.Play(next.FilePath, offset, silenceAF, appCfg.OutputGainDB, overlayPath, wavDur, duckVol, deviceName, getScaledVol)
 			}()
 
 			// Wait either for natural playback end OR for crossfade handoff to Song B

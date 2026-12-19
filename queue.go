@@ -109,7 +109,7 @@ func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) 
 		if appCfg.TrimStartSilence {
 			silenceAF = fmt.Sprintf("silenceremove=start_periods=1:start_duration=0.05:start_threshold=%ddB", thresh)
 		}
-		_ = b.Play(item.FilePath, 0, silenceAF, "", 0, 100, deviceName, func() int { return vol })
+		_ = b.Play(item.FilePath, 0, silenceAF, appCfg.OutputGainDB, "", 0, 100, deviceName, func() int { return vol })
 	}
 }
 

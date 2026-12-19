@@ -1121,6 +1121,7 @@ async function loadSettings() {
   document.getElementById('cfg-trim-end').checked = !!cfg.trim_end_silence;
   document.getElementById('cfg-trim-db').value = cfg.silence_threshold_db || -50;
   document.getElementById('cfg-crossfade').value = cfg.crossfade_sec ?? 4;
+  document.getElementById('cfg-gain-db').value = cfg.output_gain_db ?? 0;
   await refreshTTSVoices(cfg.tts_voice || '');
   document.getElementById('cfg-dirty-badge').style.display = 'none';
   document.getElementById('cfg-backend').value = cfg.player_backend || 'ffmpeg';
@@ -1129,6 +1130,9 @@ async function loadSettings() {
 async function saveSettings() {
   const res = await fetch('/api/config');
   const cfg = await res.json();
+
+  const gainVal = parseFloat(document.getElementById('cfg-gain-db').value);
+  cfg.output_gain_db = isNaN(gainVal) ? 0 : Math.max(0, Math.min(24, gainVal));
   
   isAutoPlay = !!cfg.auto_play;
   renderAutoPlayButton();

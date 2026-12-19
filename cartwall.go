@@ -196,7 +196,8 @@ func (cm *CartwallManager) TriggerSlot(db *sql.DB, engine *PlayerEngine, pageID,
 			}()
 
 			for {
-				_ = backend.Play(filePath, 0, "", "", 0, 100, cfg.AudioDevice, engine.GetMasterVolume)
+				gainDB := loadConfig("config.json").OutputGainDB
+				_ = backend.Play(filePath, 0, "", gainDB, "", 0, 100, cfg.AudioDevice, engine.GetMasterVolume)
 				if !loop {
 					return
 				}

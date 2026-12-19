@@ -22,6 +22,7 @@ type AppConfig struct {
 	SilenceThresholdDB int     `json:"silence_threshold_db"`
 	PlayerBackend      string  `json:"player_backend"` // "ffmpeg" or "mpv"
 	CrossfadeSec       float64 `json:"crossfade_sec"`  // 0 = off, default 4.0
+    OutputGainDB       float64 `json:"output_gain_db"`
 }
 
 func loadConfig(path string) AppConfig {

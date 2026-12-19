@@ -528,6 +528,9 @@
       <label>Crossfade (sec):
         <input id="cfg-crossfade" type="number" min="0" max="15" step="0.5" style="width:70px;" onchange="markSettingsDirty()">
       </label>
+      <label title="Boosts output volume for quiet USB FM transmitters with built-in peak limiting (0 to +24 dB)">Output Gain (dB):
+        <input id="cfg-gain-db" type="number" min="0" max="24" step="1" value="0" style="width:70px;" onchange="markSettingsDirty()">
+      </label>
     </div>
     <button class="primary" onclick="saveSettings()">Save Station Settings</button>
     <button class="danger" style="float:right;" onclick="shutdownServer()">Shutdown Server</button>

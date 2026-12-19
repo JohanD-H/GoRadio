@@ -21,6 +21,7 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Configurable **Crossfading** (`0–15s`) for smooth, gap-free transitions between music tracks while automatically bypassing short jingles, spoken announcements, news, and weather bulletins.
   - Live volume control (`0–100%`) persisted across restarts, seamless mid-track Pause/Resume, and visual end-of-track countdown warnings.
   - Optional real-time **Start Silence** and **End Silence** trimming (`silenceremove`) with adjustable dB threshold.
+- **Output Gain Boost (`0–24 dB`) with Peak Limiter:** Applies real-time dB amplification (`volume` + `alimiter` at `0.98`) across music tracks, DJ voiceovers, time announcements, and cartwall pads—ideal for driving low-output USB DACs or FM transmitters without digital clipping.
 - **Flexible Event Scheduler:**
   - Supports `Every X Minutes`, `Hourly`, `Even Hours`, `Odd Hours`, `Daily`, `Weekly` (multi-day), `1st Day of Month`, `Last Day of Month`, `Yearly (MM-DD)`, and `Nth Weekday of Month` (e.g., 1st Sunday of December), plus a live **Next Scheduled Event** countdown banner.
   - **Built-in Actions:** `Say Current Time` (`Overlay`, `Pause & Resume`, or `Queue` modes), `Play Track from Category`, `Switch Active Rotation`, `Enable / Disable Event`, `Enable / Disable Announcements`, `Set Rotation Separation`, `Set Silence Trimming`, `Scan Music Folder`, `Clean Missing Tracks`, `Set Volume`, and `Skip Current Track`.
@@ -93,7 +94,7 @@ Open your browser to **`http://localhost:8080`** (or the port configured in `con
 
 GoRadio automatically generates its configuration files on first launch (see `config.example.json` and `announcements.example.json` for reference), and all settings can also be edited directly from the **Settings** tab in the Web UI:
 
-- **`config.json`**: Stores database path, audio engine (`ffmpeg` or `mpv`), audio output device, crossfade duration, web port, auto-play behavior, multi-artist repeat splitting, master volume, `SayTime` folder path, TTS executable/arguments/voice, and silence trimming thresholds.
+- **`config.json`**: Stores database path, audio engine (`ffmpeg` or `mpv`), audio output device, crossfade duration, web port, auto-play behavior, multi-artist repeat splitting, master volume, output gain boost (`output_gain_db`), `SayTime` folder path, TTS executable/arguments/voice, and silence trimming thresholds.
 - **`cartwall.json`**: Stores named multi-page Cartwall configurations, pad labels, custom colors, action types/parameters, and audio loop settings.
 - **`announcements.json`**: Stores DJ voice announcement templates, `Pre`/`Post` frequencies, category filters, and ducking volume.
 

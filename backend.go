@@ -15,7 +15,7 @@ import (
 type AudioBackend interface {
 	// Play blocks until playback finishes or Stop() is called.
 	// getVol is polled continuously so volume sliders and TTS ducking apply live without restarting!
-	Play(filePath string, offsetSec float64, silenceAF string, overlayWav string, wavDur float64, duckTarget int, deviceName string, getVol func() int) error
+	Play(filePath string, offsetSec float64, silenceAF string, outputGainDB float64, overlayWav string, wavDur float64, duckTarget int, deviceName string, getVol func() int) error
 	Stop()
 }
 
@@ -46,7 +46,7 @@ func (b *FFmpegPCMBackend) Stop() {
 	}
 }
 
-func (b *FFmpegPCMBackend) Play(filePath string, offsetSec float64, silenceAF string, overlayWav string, wavDur float64, duckTarget int, deviceName string, getVol func() int) error {
+func (b *FFmpegPCMBackend) Play(filePath string, offsetSec float64, silenceAF string, outputGainDB float64, overlayWav string, wavDur float64, duckTarget int, deviceName string, getVol func() int) error {
 	b.mu.Lock()
 	b.stopped = false
 	b.mu.Unlock()
@@ -64,16 +64,6 @@ func (b *FFmpegPCMBackend) Play(filePath string, offsetSec float64, silenceAF st
 		escapedWav := strings.ReplaceAll(filepath.ToSlash(overlayWav), ":", `\:`)
 		escapedWav = strings.ReplaceAll(escapedWav, "'", `\'`)
 
-		// In overlay mode, background music ducks relative to master volume while [vo] stays at master volume
-		songChain := "aresample=44100,aformat=channel_layouts=stereo"
-		if silenceAF != "" {
-			songChain = silenceAF + "," + songChain
-		}
-		af := fmt.Sprintf(
-			"%s,volume=enable='lt(t,%.2f)':volume='min(1.0, %.2f / max(0.01, %s))':eval=frame[bg];amovie='%s',aresample=44100,aformat=channel_layouts=stereo[vo];[bg][vo]amix=inputs=2:duration=first:dropout_transition=0:normalize=0",
-			songChain, wavDur+0.25, float64(duckTarget)/100.0, "1.0", escapedWav,
-		)
-		// Simpler & exact: duck [bg] by fixed duckRatio computed from current master volume
 		masterNow := getVol()
 		duckRatio := 1.0
 		if masterNow > 0 && duckTarget < masterNow {
@@ -81,13 +71,25 @@ func (b *FFmpegPCMBackend) Play(filePath string, offsetSec float64, silenceAF st
 		} else if masterNow == 0 {
 			duckRatio = 0.0
 		}
-		af = fmt.Sprintf(
-			"%s,volume=enable='lt(t,%.2f)':volume=%.2f:eval=frame[bg];amovie='%s',aresample=44100,aformat=channel_layouts=stereo[vo];[bg][vo]amix=inputs=2:duration=first:dropout_transition=0:normalize=0",
-			songChain, wavDur+0.25, duckRatio, escapedWav,
+
+		songChain := "aresample=44100,aformat=channel_layouts=stereo"
+		if silenceAF != "" {
+			songChain = silenceAF + "," + songChain
+		}
+		songChain = appendOutputGain(songChain, outputGainDB)
+
+		voChain := appendOutputGain("aresample=44100,aformat=channel_layouts=stereo", outputGainDB)
+
+		af := fmt.Sprintf(
+			"%s,volume=enable='lt(t,%.2f)':volume=%.2f:eval=frame[bg];amovie='%s',%s[vo];[bg][vo]amix=inputs=2:duration=first:dropout_transition=0:normalize=0",
+			songChain, wavDur+0.25, duckRatio, escapedWav, voChain,
 		)
 		args = append(args, "-af", af)
-	} else if silenceAF != "" {
-		args = append(args, "-af", silenceAF)
+	} else {
+		af := appendOutputGain(silenceAF, outputGainDB)
+		if af != "" {
+			args = append(args, "-af", af)
+		}
 	}
 
 	// Output raw 16-bit little-endian stereo PCM at 44.1kHz to stdout
@@ -175,7 +177,7 @@ func (m *MPVBackend) Stop() {
 	}
 }
 
-func (m *MPVBackend) Play(filePath string, offsetSec float64, silenceAF string, overlayWav string, wavDur float64, duckTarget int, deviceName string, getVol func() int) error {
+func (m *MPVBackend) Play(filePath string, offsetSec float64, silenceAF string, outputGainDB float64, overlayWav string, wavDur float64, duckTarget int, deviceName string, getVol func() int) error {
 	ipcPath := defaultMPVIPCPath()
 
 	m.mu.Lock()
@@ -218,13 +220,20 @@ func (m *MPVBackend) Play(filePath string, offsetSec float64, silenceAF string, 
 		if silenceAF != "" {
 			songChain = silenceAF + "," + songChain
 		}
+		songChain = appendOutputGain(songChain, outputGainDB)
+
+		voChain := appendOutputGain("aresample=44100,aformat=channel_layouts=stereo", outputGainDB)
+
 		af := fmt.Sprintf(
-			"%s,volume=enable='lt(t,%.2f)':volume=%.2f:eval=frame[bg];amovie='%s',aresample=44100,aformat=channel_layouts=stereo[vo];[bg][vo]amix=inputs=2:duration=first:dropout_transition=0:normalize=0",
-			songChain, wavDur+0.25, duckRatio, escapedWav,
+			"%s,volume=enable='lt(t,%.2f)':volume=%.2f:eval=frame[bg];amovie='%s',%s[vo];[bg][vo]amix=inputs=2:duration=first:dropout_transition=0:normalize=0",
+			songChain, wavDur+0.25, duckRatio, escapedWav, voChain,
 		)
 		args = append(args, "--af=lavfi=["+af+"]")
-	} else if silenceAF != "" {
-		args = append(args, "--af=lavfi=["+silenceAF+"]")
+	} else {
+		af := appendOutputGain(silenceAF, outputGainDB)
+		if af != "" {
+			args = append(args, "--af=lavfi=["+af+"]")
+		}
 	}
 
 	args = append(args, filePath)
@@ -240,26 +249,26 @@ func (m *MPVBackend) Play(filePath string, offsetSec float64, silenceAF string, 
 	m.activeCmd = cmd
 	m.mu.Unlock()
 
-    // Background poller pushes live volume updates over IPC whenever volume or ducking changes
-    doneCh := make(chan struct{})
-    go func() {
-        lastVol := -1 // force initial sync once IPC pipe is ready
-        ticker := time.NewTicker(40 * time.Millisecond)
-        defer ticker.Stop()
-        for {
-            select {
-            case <-doneCh:
-                return
-            case <-ticker.C:
-                curVol := getVol()
-                if curVol != lastVol {
-                    if sendMPVCommand(ipcPath, fmt.Sprintf(`{"command":["set_property","volume",%d]}`, curVol)) == nil {
-                        lastVol = curVol
-                    }
-                }
-            }
-        }
-    }()
+	// Background poller pushes live volume updates over IPC whenever volume or ducking changes
+	doneCh := make(chan struct{})
+	go func() {
+		lastVol := -1 // force initial sync once IPC pipe is ready
+		ticker := time.NewTicker(40 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-doneCh:
+				return
+			case <-ticker.C:
+				curVol := getVol()
+				if curVol != lastVol {
+					if sendMPVCommand(ipcPath, fmt.Sprintf(`{"command":["set_property","volume",%d]}`, curVol)) == nil {
+						lastVol = curVol
+					}
+				}
+			}
+		}
+	}()
 
 	err := cmd.Wait()
 	close(doneCh)
