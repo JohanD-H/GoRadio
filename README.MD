@@ -31,6 +31,9 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Independent `Pre` and `Post` announcement intervals (e.g., pre-announce every 3rd song, back-announce every 5th song with a full list of `%recent_tracks%`).
   - Supports `Random` or `Sequential` template rotation and `Overlay` (auto-ducking music volume) or `Separate` playback styles.
   - Works out of the box with built-in OS speech engines (Windows SAPI5 / RHVoice, Linux `RHVoice-test` / `espeak-ng`, macOS `say`) or any custom CLI tool such as Balabolka (`balcon.exe`).
+- **Play History, Top Tracks & CSV Reporting:**
+  - Filter **Recently Played** logs by date range (**All Time**, **Today**, **Last 7 Days**, **Last 30 Days**, or custom **From / To** dates), category, and row limit (`25` to `5,000` entries), and filter **Most Played Tracks** by category and limit (`25` to `500`).
+  - One-click **Export .csv** downloads filtered play logs or top-track reports with the selected category and date range automatically embedded in the filename (ideal for music licensing and ASCAP/BMI reporting).
 - **Portable Backup & Transfer:**
   - One-click JSON export/import in the Web UI transfers all Station Settings, DJ Announcements, Categories, Rotations, and Scheduled Events cleanly across machines or operating systems.
 

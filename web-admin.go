@@ -289,15 +289,53 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 		w.WriteHeader(http.StatusOK)
 	})
 
-	// Play History (last 50 played)
+	// Play History (configurable limit, category filter & local date range)
 	mux.HandleFunc("/api/history", func(w http.ResponseWriter, r *http.Request) {
-		rows, _ := db.Query(`
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if limit <= 0 {
+			limit = 50
+		}
+		if limit > 5000 {
+			limit = 5000
+		}
+		catID, _ := strconv.Atoi(r.URL.Query().Get("category_id"))
+		startDate := strings.TrimSpace(r.URL.Query().Get("start"))
+		endDate := strings.TrimSpace(r.URL.Query().Get("end"))
+
+		var where []string
+		var args []any
+
+		if catID > 0 {
+			where = append(where, "t.category_id = ?")
+			args = append(args, catID)
+		}
+		if startDate != "" {
+			where = append(where, "date(h.played_at, 'localtime') >= ?")
+			args = append(args, startDate)
+		}
+		if endDate != "" {
+			where = append(where, "date(h.played_at, 'localtime') <= ?")
+			args = append(args, endDate)
+		}
+
+		query := `
 			SELECT datetime(h.played_at, 'localtime'), t.artist, t.title, COALESCE(c.name, '')
 			FROM play_history h
 			JOIN tracks t ON h.track_id = t.id
-			LEFT JOIN categories c ON t.category_id = c.id
-			ORDER BY h.id DESC LIMIT 50`)
+			LEFT JOIN categories c ON t.category_id = c.id`
+		if len(where) > 0 {
+			query += " WHERE " + strings.Join(where, " AND ")
+		}
+		query += " ORDER BY h.id DESC LIMIT ?"
+		args = append(args, limit)
+
+		rows, err := db.Query(query, args...)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 		defer rows.Close()
+
 		var list []map[string]any
 		for rows.Next() {
 			var playedAt, artist, title, cat string
@@ -310,13 +348,38 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 		writeJSON(w, list)
 	})
 
-	// Top Tracks (most played)
+	// Top Tracks (most played, configurable limit & optional category filter)
 	mux.HandleFunc("/api/top-tracks", func(w http.ResponseWriter, r *http.Request) {
-		rows, _ := db.Query(`
-			SELECT t.artist, t.title, COALESCE(c.name, ''), t.play_count
-			FROM tracks t LEFT JOIN categories c ON t.category_id = c.id
-			WHERE t.play_count > 0 ORDER BY t.play_count DESC LIMIT 50`)
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if limit <= 0 {
+			limit = 50
+		}
+		if limit > 1000 {
+			limit = 1000
+		}
+		catID, _ := strconv.Atoi(r.URL.Query().Get("category_id"))
+
+		var rows *sql.Rows
+		var err error
+		if catID > 0 {
+			rows, err = db.Query(`
+				SELECT t.artist, t.title, COALESCE(c.name, ''), t.play_count
+				FROM tracks t LEFT JOIN categories c ON t.category_id = c.id
+				WHERE t.play_count > 0 AND t.category_id = ?
+				ORDER BY t.play_count DESC LIMIT ?`, catID, limit)
+		} else {
+			rows, err = db.Query(`
+				SELECT t.artist, t.title, COALESCE(c.name, ''), t.play_count
+				FROM tracks t LEFT JOIN categories c ON t.category_id = c.id
+				WHERE t.play_count > 0
+				ORDER BY t.play_count DESC LIMIT ?`, limit)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 		defer rows.Close()
+
 		var list []map[string]any
 		for rows.Next() {
 			var artist, title, cat string

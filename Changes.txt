@@ -40,7 +40,6 @@ Button to turn off Autoi-Play, make manual play a option too.
 Volume boost (Output Gain (dB)) added, to boost volume for when an audio output DAC requires high volume output.
 Event to change Output Gain. Added the the Output Gain event and the Set Volume event to the CartdWall. Updated README.MD
 Updated Config/*.example.json files to support the latest features
+Play History & Top Tracks filtering + CSV export
 
 To implement:
-History amount selectable, 25, 50, 75, custom?
-

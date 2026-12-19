@@ -838,17 +838,152 @@ async function deleteEvent(id) {
   loadEvents();
 }
 
-async function loadStats() {
-  const [histRes, topRes] = await Promise.all([fetch('/api/history'), fetch('/api/top-tracks')]);
-  const hist = (await histRes.json()) || [];
-  const top = (await topRes.json()) || [];
+function formatLocalYMD(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
-  document.getElementById('history-body').innerHTML = hist.map(h =>
-    `<tr><td>${h.played_at}</td><td><span class="badge">${h.category || '-'}</span></td><td>${h.artist}</td><td>${h.title}</td></tr>`
+function applyHistoryPreset(preset) {
+  const startEl = document.getElementById('hist-start');
+  const endEl = document.getElementById('hist-end');
+  if (!startEl || !endEl) return;
+
+  const now = new Date();
+  if (preset === 'all') {
+    startEl.value = '';
+    endEl.value = '';
+  } else if (preset === 'today') {
+    const today = formatLocalYMD(now);
+    startEl.value = today;
+    endEl.value = today;
+  } else if (preset === '7d') {
+    const past = new Date(now);
+    past.setDate(now.getDate() - 6);
+    startEl.value = formatLocalYMD(past);
+    endEl.value = formatLocalYMD(now);
+  } else if (preset === '30d') {
+    const past = new Date(now);
+    past.setDate(now.getDate() - 29);
+    startEl.value = formatLocalYMD(past);
+    endEl.value = formatLocalYMD(now);
+  }
+  loadStats();
+}
+
+function onHistoryDateChange() {
+  const rangeEl = document.getElementById('hist-range');
+  if (rangeEl) rangeEl.value = 'custom';
+  loadStats();
+}
+
+let currentHistory = [];
+let currentTopTracks = [];
+
+function csvEscape(val) {
+  const s = String(val ?? '');
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function sanitizeFilenamePart(str) {
+  return String(str || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function getSelectedCategoryTag(selectId) {
+  const sel = document.getElementById(selectId);
+  if (!sel || sel.value === '0') return '';
+  const label = sel.options[sel.selectedIndex]?.text || '';
+  const clean = sanitizeFilenamePart(label);
+  return clean ? `-${clean}` : '';
+}
+
+function exportStatsCSV(type) {
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+  let lines = [];
+  let filename = '';
+
+  if (type === 'history') {
+    const catTag = getSelectedCategoryTag('hist-cat');
+    const startVal = document.getElementById('hist-start')?.value || '';
+    const endVal = document.getElementById('hist-end')?.value || '';
+    let rangeTag = stamp;
+    if (startVal && endVal) {
+      rangeTag = (startVal === endVal) ? startVal : `${startVal}_to_${endVal}`;
+    } else if (startVal) {
+      rangeTag = `from_${startVal}`;
+    } else if (endVal) {
+      rangeTag = `through_${endVal}`;
+    }
+
+    lines = ['Time,Category,Artist,Title'].concat(
+      currentHistory.map(h =>
+        [h.played_at, h.category, h.artist, h.title].map(csvEscape).join(',')
+      )
+    );
+    filename = `goradio-history${catTag}-${rangeTag}.csv`;
+  } else {
+    const catTag = getSelectedCategoryTag('top-cat');
+    lines = ['Plays,Category,Artist,Title'].concat(
+      currentTopTracks.map(t =>
+        [t.play_count, t.category, t.artist, t.title].map(csvEscape).join(',')
+      )
+    );
+    filename = `goradio-top-tracks${catTag}-${stamp}.csv`;
+  }
+
+  const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+async function loadStats() {
+  const catRes = await fetch('/api/categories');
+  allCategories = (await catRes.json()) || [];
+
+  for (const id of ['hist-cat', 'top-cat']) {
+    const sel = document.getElementById(id);
+    if (!sel) continue;
+    const prev = sel.value || '0';
+    sel.innerHTML = '<option value="0">All Categories</option>' +
+      allCategories.map(c => `<option value="${c.id}">${escHtml(c.name)}</option>`).join('');
+    sel.value = prev;
+  }
+
+  const histCat = document.getElementById('hist-cat')?.value || '0';
+  const histLimit = document.getElementById('hist-limit')?.value || '50';
+  const histStart = document.getElementById('hist-start')?.value || '';
+  const histEnd = document.getElementById('hist-end')?.value || '';
+
+  const topCat = document.getElementById('top-cat')?.value || '0';
+  const topLimit = document.getElementById('top-limit')?.value || '50';
+
+  const histParams = new URLSearchParams({
+    category_id: histCat,
+    limit: histLimit
+  });
+  if (histStart) histParams.set('start', histStart);
+  if (histEnd) histParams.set('end', histEnd);
+
+  const [histRes, topRes] = await Promise.all([
+    fetch(`/api/history?${histParams.toString()}`),
+    fetch(`/api/top-tracks?category_id=${encodeURIComponent(topCat)}&limit=${encodeURIComponent(topLimit)}`)
+  ]);
+  currentHistory = (await histRes.json()) || [];
+  currentTopTracks = (await topRes.json()) || [];
+
+  document.getElementById('history-body').innerHTML = currentHistory.map(h =>
+    `<tr><td>${escHtml(h.played_at)}</td><td><span class="badge">${escHtml(h.category || '-')}</span></td><td>${escHtml(h.artist)}</td><td>${escHtml(h.title)}</td></tr>`
   ).join('');
 
-  document.getElementById('top-body').innerHTML = top.map(t =>
-    `<tr><td>${t.play_count}</td><td><span class="badge">${t.category || '-'}</span></td><td>${t.artist}</td><td>${t.title}</td></tr>`
+  document.getElementById('top-body').innerHTML = currentTopTracks.map(t =>
+    `<tr><td>${t.play_count}</td><td><span class="badge">${escHtml(t.category || '-')}</span></td><td>${escHtml(t.artist)}</td><td>${escHtml(t.title)}</td></tr>`
   ).join('');
 }
 

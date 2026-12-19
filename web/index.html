@@ -335,14 +335,58 @@
 <!-- TAB 4: HISTORY & TOP -->
 <div id="tab-stats" class="tab">
   <div class="card">
-    <h2>Recently Played (Last 50)</h2>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+      <h2 style="margin:0;">Recently Played</h2>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <select id="hist-range" onchange="applyHistoryPreset(this.value)">
+          <option value="all" selected>All Time</option>
+          <option value="today">Today</option>
+          <option value="7d">Last 7 Days</option>
+          <option value="30d">Last 30 Days</option>
+          <option value="custom">Custom Range</option>
+        </select>
+        <input id="hist-start" type="date" onchange="onHistoryDateChange()" title="From date">
+        <input id="hist-end" type="date" onchange="onHistoryDateChange()" title="To date">
+        <select id="hist-cat" onchange="loadStats()">
+          <option value="0">All Categories</option>
+        </select>
+        <select id="hist-limit" onchange="loadStats()">
+          <option value="25">Last 25</option>
+          <option value="50" selected>Last 50</option>
+          <option value="100">Last 100</option>
+          <option value="250">Last 250</option>
+          <option value="500">Last 500</option>
+          <option value="1000">Last 1000</option>
+          <option value="5000">Last 5000</option>
+        </select>
+        <button type="button" onclick="loadStats()">Refresh</button>
+        <button type="button" onclick="exportStatsCSV('history')">Export .csv</button>
+      </div>
+    </div>
     <table>
       <thead><tr><th>Time</th><th>Category</th><th>Artist</th><th>Title</th></tr></thead>
       <tbody id="history-body"></tbody>
     </table>
   </div>
+
   <div class="card">
-    <h2>Most Played Tracks</h2>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+      <h2 style="margin:0;">Most Played Tracks</h2>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <select id="top-cat" onchange="loadStats()">
+          <option value="0">All Categories</option>
+        </select>
+        <select id="top-limit" onchange="loadStats()">
+          <option value="25">Top 25</option>
+          <option value="50" selected>Top 50</option>
+          <option value="100">Top 100</option>
+          <option value="250">Top 250</option>
+          <option value="500">Top 500</option>
+        </select>
+        <button type="button" onclick="loadStats()">Refresh</button>
+        <button type="button" onclick="exportStatsCSV('top')">Export .csv</button>
+      </div>
+    </div>
     <table>
       <thead><tr><th>Plays</th><th>Category</th><th>Artist</th><th>Title</th></tr></thead>
       <tbody id="top-body"></tbody>
