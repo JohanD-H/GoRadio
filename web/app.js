@@ -526,6 +526,9 @@ async function updateEventFormUI() {
   } else if (at === 'set_volume') {
     pText.style.display = 'inline-block';
     pText.placeholder = 'Volume 0 - 100 (e.g. 50)';
+  } else if (at === 'set_output_gain') {
+    pText.style.display = 'inline-block';
+    pText.placeholder = 'Output Gain 0 - 24 dB (e.g. 12)';
   } else if (at === 'play_category') {
     pSel.style.display = 'inline-block';
     const res = await fetch('/api/categories');
@@ -600,20 +603,23 @@ async function loadEvents() {
     nextTimeEl.textContent = '-';
   }
 
-  document.getElementById('events-body').innerHTML = currentEvents.map((e, idx) =>
-    `<tr>
+  document.getElementById('events-body').innerHTML = currentEvents.map((e, idx) => {
+    const paramDisplay = (e.action_type === 'set_output_gain' && e.action_param !== '')
+      ? `${e.action_param} dB`
+      : (e.action_param || '-');
+    return `<tr>
       <td>${e.enabled ? '<span class="badge">ON</span>' : '-'}</td>
       <td><span class="badge">${e.schedule_type}</span> ${e.schedule_value}</td>
       <td>${e.name}</td>
       <td>${e.action_type}</td>
-      <td>${e.action_param || '-'}</td>
+      <td>${paramDisplay}</td>
       <td>
         <button onclick="editEvent(${idx})">Edit</button>
         <button onclick="post('/api/events/run?id=${e.id}'); setTimeout(loadEvents, 800);">Run Now</button>
         <button class="danger" onclick="deleteEvent(${e.id})">Delete</button>
       </td>
-    </tr>`
-  ).join('');
+    </tr>`;
+  }).join('');
 
   document.getElementById('event-logs-body').innerHTML = logs.map(l => {
     const color = l.status === 'ERROR' ? '#f28b82' : (l.status === 'OK' ? '#81c995' : '#b0b3b8');
@@ -1306,7 +1312,17 @@ function renderCartwall() {
     const isActive = cartActiveKeys.includes(`${cur.id}:${p.slot}`);
     const bg = isEmpty ? '#1b1f26' : (p.color || '#262b33');
     const border = isActive ? '2px solid #81c995' : '1px solid #383e4a';
-    const badge = isActive ? 'PLAYING' : (p.loop && p.action_type === 'play_audio' ? 'LOOP' : (p.action_type || 'EMPTY'));
+
+    let badge = p.action_type || 'EMPTY';
+    if (isActive) {
+      badge = 'PLAYING';
+    } else if (p.loop && p.action_type === 'play_audio') {
+      badge = 'LOOP';
+    } else if (p.action_type === 'set_volume' && p.action_param !== '') {
+      badge = `VOL ${p.action_param}%`;
+    } else if (p.action_type === 'set_output_gain' && p.action_param !== '') {
+      badge = `${p.action_param} dB`;
+    }
 
     return `<button type="button" onclick="onCartPadClick(${p.slot})"
       style="background:${bg}; border:${border}; border-radius:8px; padding:14px 12px; min-height:86px; text-align:left; display:flex; flex-direction:column; justify-content:space-between; cursor:pointer; color:#fff; box-shadow:${isActive ? '0 0 12px rgba(129,201,149,0.45)' : 'none'};">
@@ -1444,6 +1460,12 @@ async function updateCartPadFormUI() {
     pText.style.display = 'inline-block';
     pText.placeholder = (at === 'script') ? 'Script path (C:/.../script.ps1)' : 'Audio file path (C:/.../sfx.mp3)';
     pBtn.style.display = 'inline-block';
+  } else if (at === 'set_volume') {
+    pText.style.display = 'inline-block';
+    pText.placeholder = 'Volume 0 - 100 (e.g. 50)';
+  } else if (at === 'set_output_gain') {
+    pText.style.display = 'inline-block';
+    pText.placeholder = 'Output Gain 0 - 24 dB (e.g. 12)';
   } else if (at === 'trigger_event') {
     pSel.style.display = 'inline-block';
     const evs = await (await fetch('/api/events')).json() || [];

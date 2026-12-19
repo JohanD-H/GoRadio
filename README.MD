@@ -10,7 +10,7 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
 - **Live Broadcast Console & Universal Multi-Page Cartwall:**
   - Sticky top navigation bar with a high-visibility studio countdown timer, live volume slider, and priority queue view.
   - **Live Auto-Play Toggle & Manual Queue Mode:** Switch between continuous rotation playback (**Auto-Play: ON**) and **Manual Queue Mode** (**Auto-Play: OFF**) directly from the Live console. When turned off, the current track finishes cleanly, any manually queued tracks play through, and GoRadio pauses automatic rotation with a clear `MANUAL QUEUE` indicator.
-  - **Multi-Page Universal Cartwall (`cartwall.json`):** Create, rename, and switch between multiple named 24-pad cartwalls (e.g., per DJ or show) with custom pad colors, audio looping (`play_audio` instant overlay/bed), priority queuing (`queue_audio`), or one-click triggers for saved events, external scripts, rotations, categories, time announcements, and track skips.
+  - **Multi-Page Universal Cartwall (`cartwall.json`):** Create, rename, and switch between multiple named 24-pad cartwalls (e.g., per DJ or show) with custom pad colors, audio looping (`play_audio` instant overlay/bed), priority queuing (`queue_audio`), or one-click triggers for saved events, external scripts, rotations, categories, time announcements, volume/output gain presets, and track skips.
   - **Live Console Logs Tab:** Mirrors `stdout` and `stderr` in real time inside the browser with color-coded highlighting and auto-scroll.
 - **Intelligent Rotation & Separation Engine:**
   - Supports `Least Recently Played`, `Least Played`, `Random`, and **Custom SQL** selection rules.
@@ -20,11 +20,12 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Choose between the built-in **FFmpeg PCM** engine or **MPV (IPC)** backend, routing audio to any OS sound card or Virtual Audio Cable.
   - Configurable **Crossfading** (`0–15s`) for smooth, gap-free transitions between music tracks while automatically bypassing short jingles, spoken announcements, news, and weather bulletins.
   - Live volume control (`0–100%`) persisted across restarts, seamless mid-track Pause/Resume, and visual end-of-track countdown warnings.
+  - **Output Gain Boost (`0–24 dB`) with Peak Limiter:** Applies real-time dB amplification (`volume` + `alimiter` at `0.98`) across music tracks, DJ voiceovers, time announcements, and cartwall pads—ideal for driving low-output USB DACs or FM transmitters without digital clipping.
   - Optional real-time **Start Silence** and **End Silence** trimming (`silenceremove`) with adjustable dB threshold.
 - **Output Gain Boost (`0–24 dB`) with Peak Limiter:** Applies real-time dB amplification (`volume` + `alimiter` at `0.98`) across music tracks, DJ voiceovers, time announcements, and cartwall pads—ideal for driving low-output USB DACs or FM transmitters without digital clipping.
 - **Flexible Event Scheduler:**
   - Supports `Every X Minutes`, `Hourly`, `Even Hours`, `Odd Hours`, `Daily`, `Weekly` (multi-day), `1st Day of Month`, `Last Day of Month`, `Yearly (MM-DD)`, and `Nth Weekday of Month` (e.g., 1st Sunday of December), plus a live **Next Scheduled Event** countdown banner.
-  - **Built-in Actions:** `Say Current Time` (`Overlay`, `Pause & Resume`, or `Queue` modes), `Play Track from Category`, `Switch Active Rotation`, `Enable / Disable Event`, `Enable / Disable Announcements`, `Set Rotation Separation`, `Set Silence Trimming`, `Scan Music Folder`, `Clean Missing Tracks`, `Set Volume`, and `Skip Current Track`.
+  - **Built-in Actions:** `Say Current Time` (`Overlay`, `Pause & Resume`, or `Queue` modes), `Play Track from Category`, `Switch Active Rotation`, `Enable / Disable Event`, `Enable / Disable Announcements`, `Set Rotation Separation`, `Set Silence Trimming`, `Scan Music Folder`, `Clean Missing Tracks`, `Set Volume`, `Set Output Gain`, and `Skip Current Track`.
   - **External Script Hooks:** Runs PowerShell (`.ps1`), Batch (`.bat`), or Bash (`.sh`) scripts with optional CLI arguments, pipes live playback state (`is_playing`, `remaining_sec`, `artist`, `title`, `category`) via `stdin`, and parses JSON responses on `stdout`.
 - **Text-to-Speech (TTS) DJ Announcements (`announcements.json`):**
   - Independent `Pre` and `Post` announcement intervals (e.g., pre-announce every 3rd song, back-announce every 5th song with a full list of `%recent_tracks%`).
@@ -134,6 +135,7 @@ When a scheduled event executes an external PowerShell or Bash script (including
 {
   "switch_rotation": "Daytime",
   "announcements": true,
+  "output_gain_db": 12,
   "toggle_events": [
     { "name": "Hourly say time", "enabled": true }
   ],

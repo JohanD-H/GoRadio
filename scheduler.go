@@ -50,6 +50,7 @@ type ScriptResponse struct {
 	Announcements    *bool                   `json:"announcements,omitempty"`
 	UpdateSeparation *ScriptSeparationUpdate `json:"update_separation,omitempty"`
 	Silence          *ScriptSilenceUpdate    `json:"silence,omitempty"`
+	OutputGainDB     *float64                `json:"output_gain_db,omitempty"`
 }
 
 type ScheduledEvent struct {
@@ -123,6 +124,19 @@ func getNextScheduledEvents(db *sql.DB) NextEventInfo {
 		}
 	}
 	return NextEventInfo{}
+}
+
+func applyOutputGainUpdate(gainDB float64) float64 {
+	if gainDB < 0 {
+		gainDB = 0
+	}
+	if gainDB > 24 {
+		gainDB = 24
+	}
+	cfg := loadConfig("config.json")
+	cfg.OutputGainDB = gainDB
+	saveConfig("config.json", cfg)
+	return gainDB
 }
 
 func applySilenceUpdate(upd ScriptSilenceUpdate) {
@@ -392,6 +406,15 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Set volume to %d%%", engine.GetVolume()))
 		}
 
+	case "set_output_gain":
+		gain, err := strconv.ParseFloat(strings.TrimSpace(ev.ActionParam), 64)
+		if err == nil {
+			applied := applyOutputGainUpdate(gain)
+			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Set output gain to %.1f dB", applied))
+		} else {
+			logEventRun(db, ev.Name, "ERROR", "Invalid output gain value: "+ev.ActionParam)
+		}
+
 	case "skip_track":
 		engine.Skip()
 		logEventRun(db, ev.Name, "OK", "Skipped current track")
@@ -621,6 +644,10 @@ func runEventScript(db *sql.DB, engine *PlayerEngine, eventName, scriptPath stri
     if resp.Silence != nil {
         applySilenceUpdate(*resp.Silence)
     }
+
+	if resp.OutputGainDB != nil {
+		_ = applyOutputGainUpdate(*resp.OutputGainDB)
+	}
 
     tracks := resolveEventTracks(db, resp.Tracks)
     

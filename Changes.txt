@@ -38,6 +38,8 @@ Added Log tab in WebUI, reworked the Live & Priority Queue, Rotations and Events
 Card wall added, and included into the Export/Import functions.
 Button to turn off Autoi-Play, make manual play a option too.
 Volume boost (Output Gain (dB)) added, to boost volume for when an audio output DAC requires high volume output.
+Event to change Output Gain. Added the the Output Gain event and the Set Volume event to the CartdWall. Updated README.MD
+
 
 To implement:
 History amount selectable, 25, 50, 75, custom?
