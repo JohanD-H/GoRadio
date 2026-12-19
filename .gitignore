@@ -15,11 +15,12 @@ Scripts/*.ps1
 !Scripts/*.example.ps1
 !Scripts/build-all-targets.ps1
 Scripts/*.sh
+Config/*
+!Config/*.example.json
 SQL
 *.exe
 *.csv
 *.json
-!*.example.json
 *.odt
 *.old
 *.onnx
