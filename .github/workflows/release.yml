@@ -16,10 +16,20 @@ jobs:
     name: Build Cross-Platform Binaries
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
+      - name: Checkout repository (with retry)
+        shell: bash
+        run: |
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ secrets.GITHUB_TOKEN }}' | base64 | tr -d '\n')"
+          for i in 1 2 3; do
+            git init && \
+            git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" && \
+            git -c http.extraheader="${AUTH_HEADER}" fetch --tags --prune origin "${GITHUB_SHA}" && \
+            git checkout --force FETCH_HEAD && exit 0
+            echo "Checkout attempt $i failed; retrying in 5s..."
+            rm -rf .git
+            sleep 5
+          done
+          exit 1
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -27,9 +37,18 @@ jobs:
           go-version-file: 'go.mod'
           cache: true
 
-      - name: Verify dependencies & run vet
+      - name: Verify dependencies & run vet (with retry)
+        shell: bash
         run: |
-          go mod verify
+          for i in 1 2 3; do
+            go mod download && go mod verify && break
+            if [ "$i" -eq 3 ]; then
+              echo "Dependency download/verify failed after 3 attempts."
+              exit 1
+            fi
+            echo "Dependency step attempt $i failed; retrying in 5s..."
+            sleep 5
+          done
           go vet ./...
 
       - name: Cross-compile standalone binaries & checksums
