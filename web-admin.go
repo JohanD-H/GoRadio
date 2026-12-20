@@ -16,6 +16,22 @@ import (
     "time"
 )
 
+// Add this helper in web-admin.go (or reuse inside both handlers):
+func resolveOrCreateCategoryID(db *sql.DB, catID int, catName string) int {
+	name := strings.TrimSpace(catName)
+	if name != "" {
+		_, _ = db.Exec(`INSERT OR IGNORE INTO categories (name) VALUES (?)`, name)
+		var id int
+		if err := db.QueryRow(`SELECT id FROM categories WHERE LOWER(name) = LOWER(?)`, name).Scan(&id); err == nil && id > 0 {
+			return id
+		}
+	}
+	if catID > 0 {
+		return catID
+	}
+	return 1
+}
+
 func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, shutdownCh chan struct{}) {
 	// Categories list
 	// Categories: GET list, PUT rename, DELETE (moves tracks to Category 1)
@@ -576,6 +592,7 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 			Device      string  `json:"device"`
 			Title       string  `json:"title"`
 			CategoryID  int     `json:"category_id"`
+			Category    string  `json:"category"`
 			DurationSec float64 `json:"duration_sec"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -586,9 +603,7 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 		if dev == "" {
 			dev = "default"
 		}
-		if body.CategoryID <= 0 {
-			body.CategoryID = 1
-		}
+        body.CategoryID = resolveOrCreateCategoryID(db, body.CategoryID, body.Category)
 		if body.DurationSec <= 0 {
 			body.DurationSec = 300 // default 5 minutes
 		}
@@ -1011,6 +1026,7 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 			Title       string  `json:"title"`
 			Artist      string  `json:"artist"`
 			CategoryID  int     `json:"category_id"`
+			Category    string  `json:"category"`
 			DurationSec float64 `json:"duration_sec"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -1022,9 +1038,7 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 			http.Error(w, "URL must start with http:// or https://", http.StatusBadRequest)
 			return
 		}
-		if body.CategoryID <= 0 {
-			body.CategoryID = 1
-		}
+        body.CategoryID = resolveOrCreateCategoryID(db, body.CategoryID, body.Category)
 		if body.DurationSec <= 0 {
 			body.DurationSec = 3600 // default 1 hour max cutoff
 		}

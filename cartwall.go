@@ -230,16 +230,6 @@ func (cm *CartwallManager) TriggerSlot(db *sql.DB, engine *PlayerEngine, pageID,
 		fmt.Printf("[%s] [%s #%d] Playing Solo (No Overlay): %s\n", time.Now().Format("15:04:05"), page.Name, slot, pad.Label)
 		return "playing_solo", nil
 
-	case "play_stream":
-		if pad.ActionParam == "" {
-			return "", fmt.Errorf("no stream URL configured")
-		}
-		if err := engine.PlayStreamURL(pad.ActionParam, pad.Label, 0, "now"); err != nil {
-			return "", err
-		}
-		fmt.Printf("[%s] [%s #%d] Playing Stream: %s\n", time.Now().Format("15:04:05"), page.Name, slot, pad.Label)
-		return "playing_stream", nil
-
 	case "queue_audio":
 		if pad.ActionParam == "" {
 			return "", fmt.Errorf("no audio file configured")

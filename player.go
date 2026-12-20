@@ -416,6 +416,13 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 				continue
 			}
 
+			engine.mu.Lock()
+			skippedWhilePaused := engine.skipRequested
+			engine.mu.Unlock()
+			if skippedWhilePaused {
+				break
+			}
+
 			var fadeScale atomic.Int64
 			fadeScale.Store(100)
 

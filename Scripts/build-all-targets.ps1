@@ -25,8 +25,22 @@ New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 
 Write-Host "Verifying web/app.js..." -ForegroundColor Yellow
 node --check web/app.js
-Write-Host "Scaning source code for suspicious constructs/bugs..." -ForegroundColor Yellow
-go vet ./...
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "web/app.js syntax check failed! Build aborted."
+    exit $LASTEXITCODE
+}
+
+Write-Host "Scanning source code for suspicious constructs/bugs..." -ForegroundColor Yellow
+foreach ($os in @("windows", "linux", "darwin")) {
+    $env:GOOS = $os
+    go vet ./...
+    $vetCode = $LASTEXITCODE
+    Remove-Item Env:\GOOS -ErrorAction SilentlyContinue
+    if ($vetCode -ne 0) {
+        Write-Error "go vet failed for GOOS=$os! Build aborted."
+        exit $vetCode
+    }
+}
 
 Write-Host "Building GoRadio ($Version)..." -ForegroundColor Yellow
 

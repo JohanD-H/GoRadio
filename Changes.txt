@@ -48,7 +48,7 @@ Play from microphone/line-in, category, event, cartwall
 To implement:
 IceCast/ShoutCast
 Equalizer
-Queue points (Start and End) on playing audio files events
+Queue points (Start and End) on playing audio file events
 
 
 

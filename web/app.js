@@ -106,10 +106,17 @@ async function downloadConsoleLogs() {
 }
 
 async function loadConsoleLogs() {
-  const res = await fetch('/api/logs');
-  const lines = (await res.json()) || [];
   const box = document.getElementById('console-log-box');
   if (!box) return;
+
+  // Do not wipe out the user's text selection while they are highlighting or copying logs
+  const sel = window.getSelection();
+  if (sel && sel.toString().length > 0 && box.contains(sel.anchorNode)) {
+    return;
+  }
+
+  const res = await fetch('/api/logs');
+  const lines = (await res.json()) || [];
 
   box.innerHTML = lines.map(line => {
     const safe = escHtml(line);
@@ -1098,18 +1105,44 @@ async function loadTrackManager() {
   scanSel.value = prevScanVal || '';
   toggleScanNewCat();
 
+  const catOptionsWithNew =
+    allCategories.map(c => `<option value="${c.id}">${escHtml(c.name)}</option>`).join('') +
+      '<option value="__new__">+ New Category...</option>';
+
   const streamCatSel = document.getElementById('stream-cat-select');
   if (streamCatSel) {
-    streamCatSel.innerHTML = allCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    const prev = streamCatSel.value;
+    streamCatSel.innerHTML = catOptionsWithNew;
+    if (prev) streamCatSel.value = prev;
+    toggleStreamNewCat();
   }
 
   const lineInCatSel = document.getElementById('linein-cat-select');
   if (lineInCatSel) {
-    lineInCatSel.innerHTML = allCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    const prev = lineInCatSel.value;
+    lineInCatSel.innerHTML = catOptionsWithNew;
+    if (prev) lineInCatSel.value = prev;
+    toggleLineInNewCat();
   }
   await populateInputDevices(document.getElementById('linein-dev-select'));
 
   loadManagedTracks(1);
+}
+
+function toggleStreamNewCat() {
+  const sel = document.getElementById('stream-cat-select')?.value;
+  const inp = document.getElementById('stream-cat-new');
+  if (!inp) return;
+  inp.style.display = (sel === '__new__') ? 'inline-block' : 'none';
+  if (sel === '__new__') inp.focus();
+}
+
+function toggleLineInNewCat() {
+  const sel = document.getElementById('linein-cat-select')?.value;
+  const inp = document.getElementById('linein-cat-new');
+  if (!inp) return;
+  inp.style.display = (sel === '__new__') ? 'inline-block' : 'none';
+  if (sel === '__new__') inp.focus();
 }
 
 async function addLineInToCategory() {
@@ -1128,28 +1161,67 @@ async function addLineInToCategory() {
     return;
   }
   document.getElementById('linein-title').value = '';
+  if (selVal === '__new__' && !category) { alert('Please enter a name for the new category.'); return; }
+
   loadManagedTracks(1);
 }
 
 async function addStreamToCategory() {
   const url = document.getElementById('stream-url').value.trim();
   const title = document.getElementById('stream-title').value.trim();
-  const category_id = parseInt(document.getElementById('stream-cat-select').value) || 1;
+  const selVal = document.getElementById('stream-cat-select').value;
+  const category = (selVal === '__new__') ? document.getElementById('stream-cat-new').value.trim() : '';
+  const category_id = (selVal === '__new__') ? 0 : (parseInt(selVal) || 1);
   const duration_sec = parseInt(document.getElementById('stream-dur').value) || 1800;
+
   if (!url) return;
+  if (selVal === '__new__' && !category) {
+    alert('Please enter a name for the new category.');
+    return;
+  }
 
   const res = await fetch('/api/manage/streams', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url, title, category_id, duration_sec })
+    body: JSON.stringify({ url, title, category_id, category, duration_sec })
   });
   if (!res.ok) {
     alert('Failed to add stream: ' + await res.text());
     return;
   }
+
   document.getElementById('stream-url').value = '';
   document.getElementById('stream-title').value = '';
-  loadManagedTracks(1);
+  document.getElementById('stream-cat-new').value = '';
+  loadTrackManager();
+}
+
+async function addLineInToCategory() {
+  const device = document.getElementById('linein-dev-select').value || 'default';
+  const title = document.getElementById('linein-title').value.trim();
+  const selVal = document.getElementById('linein-cat-select').value;
+  const category = (selVal === '__new__') ? document.getElementById('linein-cat-new').value.trim() : '';
+  const category_id = (selVal === '__new__') ? 0 : (parseInt(selVal) || 1);
+  const duration_sec = parseInt(document.getElementById('linein-dur').value) || 300;
+
+  if (selVal === '__new__' && !category) {
+    alert('Please enter a name for the new category.');
+    return;
+  }
+
+  const res = await fetch('/api/manage/linein', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ device, title, category_id, category, duration_sec })
+  });
+  if (!res.ok) {
+    alert('Failed to add Line-In source: ' + await res.text());
+    return;
+  }
+
+  document.getElementById('linein-title').value = '';
+  document.getElementById('linein-cat-new').value = '';
+  loadTrackManager();
 }
 
 function toggleScanNewCat() {

@@ -424,6 +424,8 @@
     <input type="text" id="stream-url" placeholder="Stream URL (https://example.com)" style="min-width:260px;">
     <input type="text" id="stream-title" placeholder="Stream Title (e.g. Hourly News Feed)" style="min-width:190px;">
     <select id="stream-cat-select"></select>
+    <select id="stream-cat-select" onchange="toggleStreamNewCat()"></select>
+    <input type="text" id="stream-cat-new" placeholder="New Category Name" style="display:none; width:160px;">
     <input type="number" id="stream-dur" value="1800" min="5" placeholder="Duration (sec)" style="width:130px;">
     <button class="primary" onclick="addStreamToCategory()">+ Add Stream URL</button>
   </div>
@@ -434,6 +436,8 @@
     </select>
     <input type="text" id="linein-title" placeholder="Label (e.g. Studio Mic / News Feed)" style="min-width:190px;">
     <select id="linein-cat-select"></select>
+    <select id="linein-cat-select" onchange="toggleLineInNewCat()"></select>
+    <input type="text" id="linein-cat-new" placeholder="New Category Name" style="display:none; width:160px;">
     <input type="number" id="linein-dur" value="300" min="5" placeholder="Duration (sec)" style="width:130px;">
     <button class="primary" onclick="addLineInToCategory()">+ Add Line-In</button>
   </div>
