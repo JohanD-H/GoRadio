@@ -52,7 +52,13 @@ func (b *FFmpegPCMBackend) Play(filePath string, offsetSec float64, silenceAF st
 	b.mu.Unlock()
 
 	args := []string{"-v", "quiet"}
-	if offsetSec > 0.5 && overlayWav == "" {
+	if isStreamURL(filePath) {
+		args = append(args,
+			"-reconnect", "1",
+			"-reconnect_streamed", "1",
+			"-reconnect_delay_max", "5",
+		)
+	} else if offsetSec > 0.5 && overlayWav == "" {
 		args = append(args, "-ss", fmt.Sprintf("%.2f", offsetSec))
 	}
 	args = append(args, "-i", filePath)
@@ -198,7 +204,7 @@ func (m *MPVBackend) Play(filePath string, offsetSec float64, silenceAF string, 
 			args = append(args, "--audio-device="+dev)
 		}
 	}
-	if offsetSec > 0.5 && overlayWav == "" {
+	if !isStreamURL(filePath) && offsetSec > 0.5 && overlayWav == "" {
 		args = append(args, fmt.Sprintf("--start=%.2f", offsetSec))
 	}
 

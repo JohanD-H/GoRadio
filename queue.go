@@ -2,16 +2,20 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
 
 type QueueItem struct {
-	TrackID  int    `json:"track_id,omitempty"`
-	FilePath string `json:"file_path"`
-	Artist   string `json:"artist"`
-	Title    string `json:"title"`
-	Category string `json:"category"`
+	TrackID        int     `json:"track_id,omitempty"`
+	FilePath       string  `json:"file_path"`
+	Artist         string  `json:"artist"`
+	Title          string  `json:"title"`
+	Category       string  `json:"category"`
+    DurationSec    float64 `json:"duration_sec,omitempty"`
 }
 
 type NowPlayingState struct {
@@ -210,4 +214,87 @@ func (p *PlayerEngine) PopNext() (QueueItem, bool) {
 	next := p.priorityQueue[0]
 	p.priorityQueue = p.priorityQueue[1:]
 	return next, true
+}
+
+// PlayStandaloneFile plays a local audio file on the main deck (no overlay),
+// working identically across both FFmpeg and MPV backends.
+// mode:
+//   - "now" / "immediate" -> inserts at top of priority queue and skips current track immediately
+//   - "top" / "next"      -> inserts at top of priority queue (plays right after current track)
+//   - "queue" / "append"  -> appends to the end of the priority queue
+func (p *PlayerEngine) PlayStandaloneFile(filePath string, mode string) error {
+	cleanPath := filepath.Clean(strings.TrimSpace(filePath))
+	if cleanPath == "" {
+		return fmt.Errorf("audio file path is empty")
+	}
+	if _, err := os.Stat(cleanPath); err != nil {
+		return fmt.Errorf("audio file not found (%s): %w", cleanPath, err)
+	}
+
+	title := strings.TrimSuffix(filepath.Base(cleanPath), filepath.Ext(cleanPath))
+	item := QueueItem{
+		TrackID:  0, // 0 = ad-hoc file not tracked in radio.db
+		FilePath: cleanPath,
+		Artist:   "Audio File",
+		Title:    title,
+		Category: "Audio File",
+	}
+
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "now", "immediate":
+		p.InsertTop([]QueueItem{item})
+		p.Skip()
+	case "queue", "append":
+		p.AppendQueue([]QueueItem{item})
+	default: // "next", "top", or empty
+		p.InsertTop([]QueueItem{item})
+	}
+	return nil
+}
+
+func (p *PlayerEngine) HasQueuedItems() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.priorityQueue) > 0
+}
+
+func isStreamURL(path string) bool {
+	p := strings.ToLower(strings.TrimSpace(path))
+	return strings.HasPrefix(p, "http://") || strings.HasPrefix(p, "https://")
+}
+
+// PlayStreamURL plays an HTTP(S) audio stream on the main deck across FFmpeg or MPV.
+// durationSec: max playback length in seconds (<= 0 defaults to 3600s / 1 hour so it doesn't block forever).
+// mode: "now" (interrupt current track), "next" (top of queue), or "queue" (append).
+func (p *PlayerEngine) PlayStreamURL(rawURL string, title string, durationSec float64, mode string) error {
+	cleanURL := strings.TrimSpace(rawURL)
+	if !isStreamURL(cleanURL) {
+		return fmt.Errorf("invalid stream URL (must start with http:// or https://): %s", cleanURL)
+	}
+	if durationSec <= 0 {
+		durationSec = 3600 // default 1 hour max cutoff for live streams
+	}
+	if strings.TrimSpace(title) == "" {
+		title = cleanURL
+	}
+
+	item := QueueItem{
+		TrackID:     0,
+		FilePath:    cleanURL,
+		Artist:      "Live Stream",
+		Title:       title,
+		Category:    "Stream",
+		DurationSec: durationSec, // Add `DurationSec float64` to QueueItem struct!
+	}
+
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "now", "immediate":
+		p.InsertTop([]QueueItem{item})
+		p.Skip()
+	case "queue", "append":
+		p.AppendQueue([]QueueItem{item})
+	default:
+		p.InsertTop([]QueueItem{item})
+	}
+	return nil
 }

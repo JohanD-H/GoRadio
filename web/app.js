@@ -501,6 +501,8 @@ async function updateEventFormUI() {
 
   document.getElementById('sched-nth-wrap').style.display = (st === 'nth_weekday') ? 'inline-block' : 'none';
   document.getElementById('ev-silence-box').style.display = (at === 'set_silence') ? 'inline-flex' : 'none';
+  document.getElementById('ev-playfile-mode').style.display = (at === 'play_file') ? 'inline-block' : 'none';
+  document.getElementById('ev-stream-dur').style.display = (at === 'play_stream') ? 'inline-block' : 'none';
 
   pText.style.display = 'none';
   pBtn.style.display = 'none';
@@ -510,9 +512,11 @@ async function updateEventFormUI() {
   pToggleState.style.display = (at === 'toggle_event' || at === 'toggle_announcements') ? 'inline-block' : 'none';
   pSepBox.style.display = (at === 'set_separation') ? 'inline-flex' : 'none';
 
-  if (at === 'script') {
+  if (at === 'script' || at === 'play_file') {
     pText.style.display = 'inline-block';
-    pText.placeholder = 'Script path (C:/scripts/hourly.ps1)';
+    pText.placeholder = (at === 'play_file')
+      ? 'Audio file path (C:/audio/promo.mp3)'
+      : 'Script path (C:/scripts/hourly.ps1)';
     pBtn.style.display = 'inline-block';
   } else if (at === 'say_time') {
     pText.style.display = 'inline-block';
@@ -560,6 +564,9 @@ async function updateEventFormUI() {
     document.getElementById('ev-sep-cat').innerHTML =
       '<option value="">All Categories</option>' +
       cats.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+  } else if (at === 'play_stream') {
+    pText.style.display = 'inline-block';
+    pText.placeholder = 'Stream URL (https://...)';
   }
 }
 
@@ -730,6 +737,28 @@ async function editEvent(idx) {
     }
     document.getElementById('ev-param-select').value = targetName;
     document.getElementById('ev-toggle-state').value = parsed.enabled ? 'true' : 'false';
+  } else if (e.action_type === 'play_file') {
+    if (e.action_param.startsWith('{')) {
+      const parsed = JSON.parse(e.action_param);
+      document.getElementById('ev-param-text').value = parsed.file || parsed.path || '';
+      if (document.getElementById('ev-playfile-mode')) {
+        document.getElementById('ev-playfile-mode').value = parsed.mode || 'next';
+      }
+    } else {
+      document.getElementById('ev-param-text').value = e.action_param;
+      if (document.getElementById('ev-playfile-mode')) {
+        document.getElementById('ev-playfile-mode').value = 'next';
+      }
+    }
+  } else if (e.action_type === 'play_stream') {
+    if (e.action_param.startsWith('{')) {
+      const parsed = JSON.parse(e.action_param);
+      document.getElementById('ev-param-text').value = parsed.url || '';
+      document.getElementById('ev-stream-dur').value = parsed.duration_sec || '';
+    } else {
+      document.getElementById('ev-param-text').value = e.action_param;
+      document.getElementById('ev-stream-dur').value = '';
+    }
   } else {
     document.getElementById('ev-param-text').value = e.action_param;
   }
@@ -807,6 +836,19 @@ async function saveEvent() {
     actionParam = JSON.stringify({
       event_name: document.getElementById('ev-param-select').value,
       enabled: document.getElementById('ev-toggle-state').value === 'true'
+    });
+  } else if (at === 'play_file') {
+    const modeSel = document.getElementById('ev-playfile-mode');
+    actionParam = modeSel
+      ? JSON.stringify({ file: document.getElementById('ev-param-text').value.trim(), mode: modeSel.value })
+      : document.getElementById('ev-param-text').value.trim();
+  } else if (at === 'play_stream') {
+    const dur = parseInt(document.getElementById('ev-stream-dur').value) || 0;
+    actionParam = JSON.stringify({
+      url: document.getElementById('ev-param-text').value.trim(),
+      title: document.getElementById('ev-name').value.trim(),
+      duration_sec: dur,
+      mode: 'now'
     });
   } else {
     actionParam = document.getElementById('ev-param-text').value.trim();
@@ -1015,6 +1057,32 @@ async function loadTrackManager() {
   scanSel.value = prevScanVal || '';
   toggleScanNewCat();
 
+  const streamCatSel = document.getElementById('stream-cat-select');
+  if (streamCatSel) {
+    streamCatSel.innerHTML = allCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  }
+
+  loadManagedTracks(1);
+}
+
+async function addStreamToCategory() {
+  const url = document.getElementById('stream-url').value.trim();
+  const title = document.getElementById('stream-title').value.trim();
+  const category_id = parseInt(document.getElementById('stream-cat-select').value) || 1;
+  const duration_sec = parseInt(document.getElementById('stream-dur').value) || 1800;
+  if (!url) return;
+
+  const res = await fetch('/api/manage/streams', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url, title, category_id, duration_sec })
+  });
+  if (!res.ok) {
+    alert('Failed to add stream: ' + await res.text());
+    return;
+  }
+  document.getElementById('stream-url').value = '';
+  document.getElementById('stream-title').value = '';
   loadManagedTracks(1);
 }
 
@@ -1457,6 +1525,8 @@ function renderCartwall() {
       badge = `VOL ${p.action_param}%`;
     } else if (p.action_type === 'set_output_gain' && p.action_param !== '') {
       badge = `${p.action_param} dB`;
+    } else if (p.action_type === 'play_audio_solo') {
+      badge = 'SOLO';
     }
 
     return `<button type="button" onclick="onCartPadClick(${p.slot})"
@@ -1517,6 +1587,15 @@ async function openCartPadModal(slot) {
     document.getElementById('cw-param-select').value = pad.action_param || '';
   } else if (at === 'toggle_announcements') {
     document.getElementById('cw-toggle-state').value = pad.action_param || 'true';
+  } else if (at === 'play_stream') {
+    if (pad.action_param && pad.action_param.startsWith('{')) {
+      const parsed = JSON.parse(pad.action_param);
+      document.getElementById('cw-param-text').value = parsed.url || '';
+      document.getElementById('cw-stream-dur').value = parsed.duration_sec || '';
+    } else {
+      document.getElementById('cw-param-text').value = pad.action_param || '';
+      document.getElementById('cw-stream-dur').value = '';
+    }
   } else {
     document.getElementById('cw-param-text').value = pad.action_param || '';
   }
@@ -1535,6 +1614,14 @@ async function saveCartPad() {
     param = document.getElementById('cw-toggle-state').value;
   } else if (at === 'say_time') {
     param = JSON.stringify({ mode: 'overlay', duck_vol: 25 });
+  } else if (at === 'play_stream') {
+    const dur = parseInt(document.getElementById('cw-stream-dur').value) || 0;
+    param = JSON.stringify({
+      url: document.getElementById('cw-param-text').value.trim(),
+      title: document.getElementById('cw-label').value.trim(),
+      duration_sec: dur,
+      mode: 'now'
+    });
   } else {
     param = document.getElementById('cw-param-text').value.trim();
   }
@@ -1590,8 +1677,9 @@ async function updateCartPadFormUI() {
   pSel.style.display = 'none';
   pTog.style.display = 'none';
   pLoop.style.display = (at === 'play_audio') ? 'inline-flex' : 'none';
+  document.getElementById('cw-stream-dur').style.display = (at === 'play_stream') ? 'inline-block' : 'none';
 
-  if (at === 'play_audio' || at === 'queue_audio' || at === 'script') {
+  if (at === 'play_audio' || at === 'play_audio_solo' || at === 'queue_audio' || at === 'script') {
     pText.style.display = 'inline-block';
     pText.placeholder = (at === 'script') ? 'Script path (C:/.../script.ps1)' : 'Audio file path (C:/.../sfx.mp3)';
     pBtn.style.display = 'inline-block';
@@ -1615,6 +1703,9 @@ async function updateCartPadFormUI() {
     pSel.innerHTML = rots.map(r => `<option value="${escHtml(r.name)}">${escHtml(r.name)}</option>`).join('');
   } else if (at === 'toggle_announcements') {
     pTog.style.display = 'inline-block';
+  } else if (at === 'play_stream') {
+    pText.style.display = 'inline-block';
+    pText.placeholder = 'Stream URL (https://...)';
   }
 }
 

@@ -944,6 +944,57 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
         w.Header().Set("Content-Type", "application/json")
         _ = json.NewEncoder(w).Encode(appConsole.GetLines())
     })
+    
+	// Add a Streaming Media URL into a Category
+	mux.HandleFunc("/api/manage/streams", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			URL         string  `json:"url"`
+			Title       string  `json:"title"`
+			Artist      string  `json:"artist"`
+			CategoryID  int     `json:"category_id"`
+			DurationSec float64 `json:"duration_sec"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		cleanURL := strings.TrimSpace(body.URL)
+		if !isStreamURL(cleanURL) {
+			http.Error(w, "URL must start with http:// or https://", http.StatusBadRequest)
+			return
+		}
+		if body.CategoryID <= 0 {
+			body.CategoryID = 1
+		}
+		if body.DurationSec <= 0 {
+			body.DurationSec = 3600 // default 1 hour max cutoff
+		}
+		title := strings.TrimSpace(body.Title)
+		if title == "" {
+			title = cleanURL
+		}
+		artist := strings.TrimSpace(body.Artist)
+		if artist == "" {
+			artist = "Live Stream"
+		}
+
+		_, err := db.Exec(`
+			INSERT INTO tracks (file_path, artist, title, album, genre, duration_sec, category_id, enabled)
+			VALUES (?, ?, ?, '', 'Stream', ?, ?, 1)
+			ON CONFLICT(file_path) DO UPDATE SET
+				artist=excluded.artist, title=excluded.title, duration_sec=excluded.duration_sec, category_id=excluded.category_id, enabled=1`,
+			cleanURL, artist, title, body.DurationSec, body.CategoryID,
+		)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

@@ -39,6 +39,9 @@ func cleanMissingTracks(db *sql.DB) error {
 		var id int
 		var path string
 		if err := rows.Scan(&id, &path); err == nil {
+			if isStreamURL(path) {
+				continue
+			}
 			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 				missingIDs = append(missingIDs, id)
 				fmt.Printf("Removing missing file from DB: %s\n", path)

@@ -32,7 +32,9 @@ type prefetchedTrack struct {
 }
 
 func isMusicTrack(item QueueItem, dur float64) bool {
-	if item.TrackID <= 0 {
+    if isStreamURL(item.FilePath) { return false }
+	
+    if item.TrackID <= 0 {
 		return false // Weather reports, SayTime, and scripted voiceovers never crossfade
 	}
 	cat := strings.ToLower(strings.TrimSpace(item.Category))
@@ -254,16 +256,19 @@ func pickTrackForStep(db *sql.DB, step RotationStep) (id int, path, artist, titl
 }
 
 func pickNextQueueItem(db *sql.DB, engine *PlayerEngine, stepIndex *int, autoPlay bool) (QueueItem, float64, bool) {
-	if queued, ok := engine.PopNext(); ok {
-		var duration float64
-		if queued.TrackID > 0 {
-			_ = db.QueryRow(`SELECT duration_sec FROM tracks WHERE id = ?`, queued.TrackID).Scan(&duration)
-		}
-		if duration <= 0 {
-			duration = probeDuration(queued.FilePath)
-		}
-		return queued, duration, true
-	}
+    if queued, ok := engine.PopNext(); ok {
+        duration := queued.DurationSec
+        if duration <= 0 && queued.TrackID > 0 {
+        _ = db.QueryRow(`SELECT duration_sec FROM tracks WHERE id = ?`, queued.TrackID).Scan(&duration)
+        }
+        if duration <= 0 && !isStreamURL(queued.FilePath) {
+        duration = probeDuration(queued.FilePath)
+        }
+        if duration <= 0 && isStreamURL(queued.FilePath) {
+            duration = 3600
+        }
+        return queued, duration, true
+    }
 
 	// Priority queue is empty: stop here if Auto-Play is Off
 	if !autoPlay {
@@ -334,7 +339,7 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 		var duckVol int
 		appCfg := loadConfig("config.json")
 
-		if prefetched != nil {
+		if prefetched != nil && !engine.HasQueuedItems() {
 			next = prefetched.item
 			duration = prefetched.duration
 			preWav = prefetched.preWav
@@ -342,6 +347,7 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			duckVol = prefetched.duckVol
 			prefetched = nil
 		} else {
+			prefetched = nil
 			var ok bool
 			next, duration, ok = pickNextQueueItem(db, engine, &stepIndex, appCfg.AutoPlay)
 			if !ok {
@@ -349,15 +355,16 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 				continue
 			}
 
-			// Verify file still exists on disk before logging or playing
-			if _, err := os.Stat(next.FilePath); errors.Is(err, os.ErrNotExist) {
-				fmt.Printf("[%s] [MISSING FILE] Disabling track: %s\n", time.Now().Format("15:04:05"), next.FilePath)
-				if next.TrackID > 0 {
-					_, _ = db.Exec(`UPDATE tracks SET enabled = 0 WHERE id = ?`, next.TrackID)
-				}
-				continue
-			}
-
+            if !isStreamURL(next.FilePath) {
+                // Verify file still exists on disk before logging or playing
+                if _, err := os.Stat(next.FilePath); errors.Is(err, os.ErrNotExist) {
+                    fmt.Printf("[%s] [MISSING FILE] Disabling track: %s\n", time.Now().Format("15:04:05"), next.FilePath)
+                    if next.TrackID > 0 {
+                        _, _ = db.Exec(`UPDATE tracks SET enabled = 0 WHERE id = ?`, next.TrackID)
+                    }
+                    continue
+                }
+            }
 			preWav, preMode, duckVol = announcer.BuildPreAnnouncement(next, appCfg)
 		}
 
@@ -528,6 +535,14 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 				return (base * sc) / 100
 			}
 
+            var streamTimer *time.Timer
+            if isStreamURL(next.FilePath) && duration > 0 {
+                streamTimer = time.AfterFunc(time.Duration(duration*float64(time.Second)), func() {
+                    fmt.Printf("[%s] [Stream Cutoff] Reached %.0fs limit for %s\n", time.Now().Format("15:04:05"), duration, next.Title)
+                    backend.Stop()
+                })
+            }
+
 			playDoneCh := make(chan error, 1)
 			go func() {
 				playDoneCh <- backend.Play(next.FilePath, offset, silenceAF, appCfg.OutputGainDB, overlayPath, wavDur, duckVol, deviceName, getScaledVol)
@@ -551,6 +566,7 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			}
 
 		PlaybackFinished:
+            if streamTimer != nil { streamTimer.Stop() }
 			engine.mu.Lock()
 			if engine.backend == backend {
 				engine.backend = nil

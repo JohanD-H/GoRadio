@@ -396,6 +396,56 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 			logEventRun(db, ev.Name, "ERROR", "No playable track found in category: "+catName)
 		}
 
+	case "play_file", "play_audio_solo":
+		// ActionParam can be a plain file path OR JSON {"file":"...","mode":"now|next|queue"}
+		var opts struct {
+			File string `json:"file"`
+			Path string `json:"path"`
+			Mode string `json:"mode"` // "now" (interrupt), "next" (top of queue), or "queue" (append)
+		}
+		raw := strings.TrimSpace(ev.ActionParam)
+		if strings.HasPrefix(raw, "{") {
+			_ = json.Unmarshal([]byte(raw), &opts)
+			if opts.File == "" {
+				opts.File = opts.Path
+			}
+		} else {
+			opts.File = raw
+		}
+		if opts.Mode == "" {
+			opts.Mode = "next"
+		}
+		if err := engine.PlayStandaloneFile(opts.File, opts.Mode); err != nil {
+			logEventRun(db, ev.Name, "ERROR", err.Error())
+		} else {
+			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Playing audio file (%s): %s", opts.Mode, filepath.Base(opts.File)))
+		}
+
+	case "play_stream":
+		var opts struct {
+			URL         string  `json:"url"`
+			Title       string  `json:"title"`
+			DurationSec float64 `json:"duration_sec"`
+			Mode        string  `json:"mode"` // "now" or "next"
+		}
+		raw := strings.TrimSpace(ev.ActionParam)
+		if strings.HasPrefix(raw, "{") {
+			_ = json.Unmarshal([]byte(raw), &opts)
+		} else {
+			opts.URL = raw
+		}
+		if opts.Title == "" {
+			opts.Title = ev.Name
+		}
+		if opts.Mode == "" {
+			opts.Mode = "now"
+		}
+		if err := engine.PlayStreamURL(opts.URL, opts.Title, opts.DurationSec, opts.Mode); err != nil {
+			logEventRun(db, ev.Name, "ERROR", err.Error())
+		} else {
+			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Started stream (%s, %.0fs): %s", opts.Mode, opts.DurationSec, opts.URL))
+		}
+
 	case "set_volume":
 		vol, err := strconv.Atoi(strings.TrimSpace(ev.ActionParam))
 		if err == nil {

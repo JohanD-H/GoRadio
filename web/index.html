@@ -281,7 +281,9 @@
       <select id="ev-action-type" onchange="updateEventFormUI()">
         <option value="script">Run External Script</option>
         <option value="say_time">Say Current Time</option>
+        <option value="play_file">Play Audio File (No Overlay)</option>
         <option value="play_category">Play Track from Category</option>
+        <option value="play_stream">Play Streaming Media URL</option>
         <option value="switch_rotation">Switch Active Rotation</option>
         <option value="toggle_event">Enable / Disable Event</option>
         <option value="toggle_announcements">Enable / Disable Announcements</option>
@@ -299,8 +301,14 @@
         <option value="pause">Pause &amp; Resume Music</option>
         <option value="queue">Queue Next</option>
       </select>
+      
+      <select id="ev-playfile-mode" style="display:none;">
+        <option value="next">Queue Next (After Current Track)</option>
+        <option value="now">Play Immediately (Interrupt)</option>
+      </select>
 
       <input id="ev-param-text" type="text" placeholder="Script path" style="flex:1; min-width:180px;">
+      <input type="number" id="ev-stream-dur" placeholder="Duration (sec, e.g. 1800)" min="5" style="display:none; width:190px;">
       <button id="btn-ev-browse" type="button" onclick="browseEventParam()">Browse...</button>
       <input id="ev-scan-cat" type="text" placeholder="Category (blank = auto)" style="display:none; width:150px;">
       <select id="ev-param-select" style="display:none;"></select>
@@ -411,6 +419,14 @@
     </div>
   </div>
 
+  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px;">
+    <input type="text" id="stream-url" placeholder="Stream URL (https://example.com)" style="min-width:260px;">
+    <input type="text" id="stream-title" placeholder="Stream Title (e.g. Hourly News Feed)" style="min-width:190px;">
+    <select id="stream-cat-select"></select>
+    <input type="number" id="stream-dur" value="1800" min="5" placeholder="Duration (sec)" style="width:130px;">
+    <button class="primary" onclick="addStreamToCategory()">+ Add Stream URL</button>
+  </div>
+
   <div class="card">
     <h2>Categories &amp; Track Manager</h2>
     <div class="row-form">
@@ -483,7 +499,9 @@
 
     <div class="row-form">
       <select id="cw-action-type" onchange="updateCartPadFormUI()">
-        <option value="play_audio">Play Audio File (Instant / Overlay)</option>
+        <option value="play_audio">Play Audio File (Instant Overlay)</option>
+        <option value="play_audio_solo">Play Audio File (Instant Solo / No Overlay)</option>
+        <option value="play_stream">Play Streaming Media URL</option>
         <option value="queue_audio">Queue Audio File (Top of Queue)</option>
         <option value="trigger_event">Trigger Scheduled Event</option>
         <option value="script">Run External Script</option>
@@ -503,11 +521,13 @@
 
     <div class="row-form">
       <input id="cw-param-text" type="text" placeholder="Audio file path..." style="flex:1; min-width:200px;">
+      <input type="number" id="cw-stream-dur" placeholder="Max duration (sec, blank = 1h)" min="5" style="display:none; width:210px;">
       <button id="btn-cw-browse" type="button" onclick="openBrowser('cw-param-text', false)">Browse...</button>
       <select id="cw-param-select" style="display:none; flex:1;"></select>
       <select id="cw-toggle-state" style="display:none;">
         <option value="true">Enable Announcements</option>
         <option value="false">Disable Announcements</option>
+        <option value="play_audio_solo">Play Audio (No Overlay / Solo)</option>
       </select>
     </div>
 
