@@ -10,12 +10,15 @@ import (
 )
 
 type QueueItem struct {
-	TrackID        int     `json:"track_id,omitempty"`
-	FilePath       string  `json:"file_path"`
-	Artist         string  `json:"artist"`
-	Title          string  `json:"title"`
-	Category       string  `json:"category"`
-    DurationSec    float64 `json:"duration_sec,omitempty"`
+	TrackID     int     `json:"track_id"`
+	FilePath    string  `json:"file_path"`
+	Artist      string  `json:"artist"`
+	Title       string  `json:"title"`
+	Category    string  `json:"category"`
+	DurationSec float64 `json:"duration_sec,omitempty"`
+	StartSec    float64 `json:"start_sec,omitempty"`
+	EndSec      float64 `json:"end_sec,omitempty"`
+	Loop        bool    `json:"loop,omitempty"`
 }
 
 type NowPlayingState struct {
@@ -27,10 +30,11 @@ type NowPlayingState struct {
 	Title        string    `json:"title"`
 	Category     string    `json:"category"`
 	DurationSec  float64   `json:"duration_sec"`
+	StartSec     float64   `json:"start_sec,omitempty"`
 	ElapsedSec   float64   `json:"elapsed_sec"`
 	RemainingSec float64   `json:"remaining_sec"`
-	StartedAt    time.Time `json:"started_at"`
 	SeekOffset   float64   `json:"-"`
+	StartedAt    time.Time `json:"-"`
 	Volume       int       `json:"volume"`
 }
 
@@ -113,7 +117,7 @@ func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) 
 		if appCfg.TrimStartSilence {
 			silenceAF = fmt.Sprintf("silenceremove=start_periods=1:start_duration=0.05:start_threshold=%ddB", thresh)
 		}
-		_ = b.Play(item.FilePath, 0, silenceAF, appCfg.OutputGainDB, "", 0, 100, deviceName, func() int { return vol })
+		_ = b.Play(item.FilePath, 0, 0, silenceAF, appCfg.OutputGainDB, "", 0, 100, deviceName, func() int { return vol })
 	}
 }
 
@@ -167,9 +171,12 @@ func (p *PlayerEngine) GetState() NowPlayingState {
 
 	if state.IsPlaying && state.DurationSec > 0 {
 		if p.paused {
-			state.ElapsedSec = state.SeekOffset
+			state.ElapsedSec = state.SeekOffset - state.StartSec
 		} else {
-			state.ElapsedSec = state.SeekOffset + time.Since(state.StartedAt).Seconds()
+			state.ElapsedSec = (state.SeekOffset - state.StartSec) + time.Since(state.StartedAt).Seconds()
+		}
+		if state.ElapsedSec < 0 {
+			state.ElapsedSec = 0
 		}
 		state.RemainingSec = state.DurationSec - state.ElapsedSec
 		if state.RemainingSec < 0 {
@@ -247,6 +254,45 @@ func (p *PlayerEngine) PlayStandaloneFile(filePath string, mode string) error {
 	case "queue", "append":
 		p.AppendQueue([]QueueItem{item})
 	default: // "next", "top", or empty
+		p.InsertTop([]QueueItem{item})
+	}
+	return p.PlayStandaloneCueFile(filePath, mode, 0, 0, false)
+}
+
+func (p *PlayerEngine) PlayStandaloneCueFile(filePath string, mode string, startSec, endSec float64, loop bool) error {
+	cleanPath := filepath.Clean(strings.TrimSpace(filePath))
+	if cleanPath == "" {
+		return fmt.Errorf("audio file path is empty")
+	}
+	if _, err := os.Stat(cleanPath); err != nil {
+		return fmt.Errorf("audio file not found (%s): %w", cleanPath, err)
+	}
+	if startSec < 0 {
+		startSec = 0
+	}
+	if endSec > 0 && endSec <= startSec {
+		return fmt.Errorf("end cue (%.2fs) must be greater than start cue (%.2fs)", endSec, startSec)
+	}
+
+	title := strings.TrimSuffix(filepath.Base(cleanPath), filepath.Ext(cleanPath))
+	item := QueueItem{
+		TrackID:  0,
+		FilePath: cleanPath,
+		Artist:   "Audio File",
+		Title:    title,
+		Category: "Audio File",
+		StartSec: startSec,
+		EndSec:   endSec,
+		Loop:     loop,
+	}
+
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "now", "immediate":
+		p.InsertTop([]QueueItem{item})
+		p.Skip()
+	case "queue", "append":
+		p.AppendQueue([]QueueItem{item})
+	default:
 		p.InsertTop([]QueueItem{item})
 	}
 	return nil
@@ -333,7 +379,7 @@ func (p *PlayerEngine) PlayStreamURL(rawURL string, title string, durationSec fl
 		Artist:      "Live Stream",
 		Title:       title,
 		Category:    "Stream",
-		DurationSec: durationSec, // Add `DurationSec float64` to QueueItem struct!
+		DurationSec: durationSec,
 	}
 
 	switch strings.ToLower(strings.TrimSpace(mode)) {

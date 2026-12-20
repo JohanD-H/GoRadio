@@ -23,6 +23,8 @@ $targets = @(
 if (Test-Path "dist") { Remove-Item -Recurse -Force "dist" }
 New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 
+$env:CGO_ENABLED=0
+
 Write-Host "Verifying web/app.js..." -ForegroundColor Yellow
 node --check web/app.js
 if ($LASTEXITCODE -ne 0) {

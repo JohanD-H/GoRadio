@@ -12,12 +12,14 @@ import (
 )
 
 type CartPad struct {
-	Slot        int    `json:"slot"`         // 1..24
-	Label       string `json:"label"`        // Button text
-	Color       string `json:"color"`        // Hex color (e.g. "#1a73e8")
-	ActionType  string `json:"action_type"`  // "play_audio", "queue_audio", "trigger_event", "script", "play_category", "switch_rotation", "say_time", "toggle_announcements", "skip_track"
-	ActionParam string `json:"action_param"` // File path, event name, script path, category, rotation, etc.
-	Loop        bool   `json:"loop"`         // Loop playback when action_type == "play_audio"
+	Slot        int        `json:"slot"`         // 1..24
+	Label       string     `json:"label"`        // Button text
+	Color       string     `json:"color"`        // Hex color (e.g. "#1a73e8")
+	ActionType  string     `json:"action_type"`  // "play_audio", "queue_audio", "trigger_event", "script", "play_category", "switch_rotation", "say_time", "toggle_announcements", "skip_track"
+	ActionParam string     `json:"action_param"` // File path, event name, script path, category, rotation, etc.
+	Loop        bool       `json:"loop"`         // Loop playback when action_type == "play_audio"
+    StartSec    float64    `json:"start_sec,omitempty"`
+    EndSec      float64    `json:"end_sec,omitempty"`
 }
 
 type CartwallPage struct {
@@ -183,9 +185,9 @@ func (cm *CartwallManager) TriggerSlot(db *sql.DB, engine *PlayerEngine, pageID,
 		cm.stopChs[key] = stopCh
 		cm.mu.Unlock()
 
-		fmt.Printf("[%s] [%s #%d] Playing: %s (loop=%v)\n", time.Now().Format("15:04:05"), page.Name, slot, pad.Label, pad.Loop)
+		fmt.Printf("[%s] [%s #%d] Playing: %s (loop=%v, cue=%.2fs..%.2fs)\n", time.Now().Format("15:04:05"), page.Name, slot, pad.Label, pad.Loop, pad.StartSec, pad.EndSec)
 
-		go func(filePath string, loop bool, backend AudioBackend, sCh chan struct{}) {
+		go func(filePath string, startSec, endSec float64, loop bool, backend AudioBackend, sCh chan struct{}) {
 			defer func() {
 				cm.mu.Lock()
 				if cm.active[key] == backend {
@@ -197,7 +199,7 @@ func (cm *CartwallManager) TriggerSlot(db *sql.DB, engine *PlayerEngine, pageID,
 
 			for {
 				gainDB := loadConfig("config.json").OutputGainDB
-				_ = backend.Play(filePath, 0, "", gainDB, "", 0, 100, cfg.AudioDevice, engine.GetMasterVolume)
+				_ = backend.Play(filePath, startSec, endSec, "", gainDB, "", 0, 100, cfg.AudioDevice, engine.GetMasterVolume)
 				if !loop {
 					return
 				}
@@ -216,7 +218,7 @@ func (cm *CartwallManager) TriggerSlot(db *sql.DB, engine *PlayerEngine, pageID,
 					backend = nextB
 				}
 			}
-		}(pad.ActionParam, pad.Loop, b, stopCh)
+		}(pad.ActionParam, pad.StartSec, pad.EndSec, pad.Loop, b, stopCh)
 
 		return "playing", nil
 
@@ -224,10 +226,10 @@ func (cm *CartwallManager) TriggerSlot(db *sql.DB, engine *PlayerEngine, pageID,
 		if pad.ActionParam == "" {
 			return "", fmt.Errorf("no audio file configured")
 		}
-		if err := engine.PlayStandaloneFile(pad.ActionParam, "now"); err != nil {
+		if err := engine.PlayStandaloneCueFile(pad.ActionParam, "now", pad.StartSec, pad.EndSec, pad.Loop); err != nil {
 			return "", err
 		}
-		fmt.Printf("[%s] [%s #%d] Playing Solo (No Overlay): %s\n", time.Now().Format("15:04:05"), page.Name, slot, pad.Label)
+		fmt.Printf("[%s] [%s #%d] Playing Solo (No Overlay): %s (loop=%v, cue=%.2fs..%.2fs)\n", time.Now().Format("15:04:05"), page.Name, slot, pad.Label, pad.Loop, pad.StartSec, pad.EndSec)
 		return "playing_solo", nil
 
 	case "queue_audio":

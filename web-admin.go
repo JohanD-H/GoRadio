@@ -1064,6 +1064,22 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 		}
 		w.WriteHeader(http.StatusOK)
 	})
+
+	// Stream a local audio file to the Web UI for cue-point previewing
+	mux.HandleFunc("/api/audio-preview", func(w http.ResponseWriter, r *http.Request) {
+		reqPath := strings.TrimSpace(r.URL.Query().Get("path"))
+		if reqPath == "" {
+			http.Error(w, "path required", http.StatusBadRequest)
+			return
+		}
+		cleanPath := filepath.Clean(reqPath)
+		ext := strings.ToLower(filepath.Ext(cleanPath))
+		if !audioExts[ext] {
+			http.Error(w, "unsupported audio format", http.StatusBadRequest)
+			return
+		}
+		http.ServeFile(w, r, cleanPath)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

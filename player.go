@@ -269,12 +269,13 @@ func pickNextQueueItem(db *sql.DB, engine *PlayerEngine, stepIndex *int, autoPla
 		if duration <= 0 && !isLive {
 			duration = probeDuration(queued.FilePath)
 		}
-		if duration <= 0 && isLive {
-			if isLineInURI(queued.FilePath) {
-				duration = 300
-			} else {
-				duration = 3600
-			}
+		if duration <= 0 && !isLive {
+			duration = probeDuration(queued.FilePath)
+		}
+		if queued.EndSec > queued.StartSec {
+			duration = queued.EndSec - queued.StartSec
+		} else if queued.StartSec > 0 && duration > queued.StartSec {
+			duration = duration - queued.StartSec
 		}
 		return queued, duration, true
 	}
@@ -394,7 +395,8 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			Title:       next.Title,
 			Category:    next.Category,
 			DurationSec: duration,
-			SeekOffset:  0,
+			StartSec:    next.StartSec,
+			SeekOffset:  next.StartSec,
 			StartedAt:   time.Now(),
 		}
 		engine.mu.Unlock()
@@ -409,7 +411,7 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 
 		var crossfadeTriggered atomic.Bool
 
-		// Inner loop handles Pause / Resume via SeekOffset; Volume, Ducking & Crossfade happen live!
+        // Inner loop handles Pause / Resume via SeekOffset; Volume, Ducking & Crossfade happen live!
 		for {
 			if engine.IsPaused() {
 				time.Sleep(200 * time.Millisecond)
@@ -433,15 +435,13 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			engine.backend = backend
 			engine.mu.Unlock()
 
+			isInitialStart := offset <= next.StartSec+0.05
+
 			silenceAF := ""
 			if next.TrackID > 0 {
 				silenceAF = buildSilenceFilter(appCfg)
 			}
-			silenceAF = ""
-			if next.TrackID > 0 {
-				silenceAF = buildSilenceFilter(appCfg)
-			}
-			if offset <= 0.5 && incomingFadeSec > 0 {
+			if isInitialStart && incomingFadeSec > 0 {
 				silenceAF = appendFadeFilter(silenceAF, incomingFadeSec)
 				incomingFadeSec = 0
 			}
@@ -449,7 +449,7 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 
 			overlayPath := ""
 			var wavDur float64
-			if offset <= 0.5 && preWav != "" && preMode == "overlay" {
+			if isInitialStart && preWav != "" && preMode == "overlay" {
 				overlayPath = preWav
 				wavDur = probeDuration(preWav)
 				if wavDur <= 0 {
@@ -475,11 +475,6 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 								continue
 							}
 
-							st = engine.GetState()
-							if !st.IsPlaying || st.IsPaused || st.RemainingSec > fadeWindow || st.RemainingSec <= 0.2 {
-								continue
-							}
-
 							// Do not crossfade into another song if Auto-Play was turned off
 							if !loadConfig("config.json").AutoPlay {
 								return
@@ -501,13 +496,13 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 								return
 							}
 
-                            if !isStreamURL(cand.FilePath) && !isLineInURI(cand.FilePath) {
-                                if _, err := os.Stat(cand.FilePath); errors.Is(err, os.ErrNotExist) {
-								    if cand.TrackID > 0 {
-									   _, _ = db.Exec(`UPDATE tracks SET enabled = 0 WHERE id = ?`, cand.TrackID)
-								    }
-								    return
-                                }
+							if !isStreamURL(cand.FilePath) && !isLineInURI(cand.FilePath) {
+								if _, err := os.Stat(cand.FilePath); errors.Is(err, os.ErrNotExist) {
+									if cand.TrackID > 0 {
+										_, _ = db.Exec(`UPDATE tracks SET enabled = 0 WHERE id = ?`, cand.TrackID)
+									}
+									return
+								}
 							}
 
 							cPreWav, cPreMode, cDuckVol := announcer.BuildPreAnnouncement(cand, latestCfg)
@@ -563,7 +558,8 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 
 			playDoneCh := make(chan error, 1)
 			go func() {
-				playDoneCh <- backend.Play(next.FilePath, offset, silenceAF, appCfg.OutputGainDB, overlayPath, wavDur, duckVol, deviceName, getScaledVol)
+				// 2. Pass next.EndSec right after offset
+				playDoneCh <- backend.Play(next.FilePath, offset, next.EndSec, silenceAF, appCfg.OutputGainDB, overlayPath, wavDur, duckVol, deviceName, getScaledVol)
 			}()
 
 			// Wait either for natural playback end OR for crossfade handoff to Song B
@@ -584,15 +580,26 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			}
 
 		PlaybackFinished:
-            if streamTimer != nil { streamTimer.Stop() }
+			if streamTimer != nil {
+				streamTimer.Stop()
+			}
 			engine.mu.Lock()
 			if engine.backend == backend {
 				engine.backend = nil
 			}
 			wasPaused := engine.paused
-			wasStopped := !engine.current.IsPlaying
+			wasStopped := !engine.current.IsPlaying || engine.skipRequested
+
+			// 3. If Loop is enabled on a solo cue/event, reset SeekOffset to next.StartSec and repeat!
+			shouldLoop := next.Loop && !wasStopped && !wasPaused && !crossfadeTriggered.Load()
+			if shouldLoop {
+				engine.current.SeekOffset = next.StartSec
+			}
 			engine.mu.Unlock()
 
+			if shouldLoop {
+				continue
+			}
 			if crossfadeTriggered.Load() || wasStopped || !wasPaused {
 				break
 			}

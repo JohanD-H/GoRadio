@@ -16,7 +16,7 @@ import (
 type AudioBackend interface {
 	// Play blocks until playback finishes or Stop() is called.
 	// getVol is polled continuously so volume sliders and TTS ducking apply live without restarting!
-	Play(filePath string, offsetSec float64, silenceAF string, outputGainDB float64, overlayWav string, wavDur float64, duckTarget int, deviceName string, getVol func() int) error
+	Play(filePath string, offsetSec float64, endSec float64, silenceAF string, outputGainDB float64, overlayWav string, wavDur float64, duckTarget int, deviceName string, getVol func() int) error
 	Stop()
 }
 
@@ -47,7 +47,7 @@ func (b *FFmpegPCMBackend) Stop() {
 	}
 }
 
-func (b *FFmpegPCMBackend) Play(filePath string, offsetSec float64, silenceAF string, outputGainDB float64, overlayWav string, wavDur float64, duckTarget int, deviceName string, getVol func() int) error {
+func (b *FFmpegPCMBackend) Play(filePath string, offsetSec float64, endSec float64, silenceAF string, outputGainDB float64, overlayWav string, wavDur float64, duckTarget int, deviceName string, getVol func() int) error {
 	b.mu.Lock()
 	b.stopped = false
 	b.mu.Unlock()
@@ -86,10 +86,13 @@ func (b *FFmpegPCMBackend) Play(filePath string, offsetSec float64, silenceAF st
 			"-i", filePath,
 		)
 	} else {
-		if offsetSec > 0.5 && overlayWav == "" {
-			args = append(args, "-ss", fmt.Sprintf("%.2f", offsetSec))
+		if offsetSec > 0.01 && overlayWav == "" {
+			args = append(args, "-ss", fmt.Sprintf("%.3f", offsetSec))
 		}
 		args = append(args, "-i", filePath)
+		if endSec > offsetSec && overlayWav == "" {
+			args = append(args, "-t", fmt.Sprintf("%.3f", endSec-offsetSec))
+		}
 	}
 
 	if overlayWav != "" {
@@ -212,7 +215,7 @@ func (m *MPVBackend) Stop() {
 	}
 }
 
-func (m *MPVBackend) Play(filePath string, offsetSec float64, silenceAF string, outputGainDB float64, overlayWav string, wavDur float64, duckTarget int, deviceName string, getVol func() int) error {
+func (m *MPVBackend) Play(filePath string, offsetSec float64, endSec float64, silenceAF string, outputGainDB float64, overlayWav string, wavDur float64, duckTarget int, deviceName string, getVol func() int) error {
 	ipcPath := defaultMPVIPCPath()
 
 	m.mu.Lock()
@@ -233,8 +236,14 @@ func (m *MPVBackend) Play(filePath string, offsetSec float64, silenceAF string, 
 			args = append(args, "--audio-device="+dev)
 		}
 	}
-	if !isStreamURL(filePath) && !isLineInURI(filePath) && offsetSec > 0.5 && overlayWav == "" {
-		args = append(args, fmt.Sprintf("--start=%.2f", offsetSec))
+
+	if !isStreamURL(filePath) && !isLineInURI(filePath) && overlayWav == "" {
+		if offsetSec > 0.01 {
+			args = append(args, fmt.Sprintf("--start=%.3f", offsetSec))
+		}
+		if endSec > offsetSec {
+			args = append(args, fmt.Sprintf("--end=%.3f", endSec))
+		}
 	}
 
 	if overlayWav != "" {

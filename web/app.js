@@ -15,6 +15,99 @@ let browserTargetInput = '';
 let browserDirsOnly = false;
 let browserParent = '';
 
+let cueLoopStopHandler = null;
+
+const cueGainNodes = {};
+
+function ensureCueAudioBoost(prefix) {
+  const audio = document.getElementById(prefix + '-cue-audio');
+  if (!audio) return;
+  if (!cueGainNodes[prefix]) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      const ctx = new AudioCtx();
+      const src = ctx.createMediaElementSource(audio);
+      const gain = ctx.createGain();
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      cueGainNodes[prefix] = { ctx, gain };
+    }
+  }
+  if (cueGainNodes[prefix]) {
+    if (cueGainNodes[prefix].ctx.state === 'suspended') {
+      cueGainNodes[prefix].ctx.resume();
+    }
+    const mult = parseFloat(document.getElementById(prefix + '-cue-boost')?.value) || 2;
+    cueGainNodes[prefix].gain.gain.value = mult;
+  }
+}
+
+function setCueSpeed(prefix, rate) {
+  const audio = document.getElementById(prefix + '-cue-audio');
+  if (!audio) return;
+  audio.preservesPitch = true;
+  audio.playbackRate = parseFloat(rate) || 1.0;
+}
+
+function setCueBoost(prefix, mult) {
+  ensureCueAudioBoost(prefix);
+  if (cueGainNodes[prefix]) {
+    cueGainNodes[prefix].gain.gain.value = parseFloat(mult) || 1.0;
+  }
+}
+
+function loadCuePreview(prefix) {
+  const path = document.getElementById(prefix === 'cw' ? 'cw-param-text' : 'ev-param-text').value.trim();
+  const audio = document.getElementById(prefix + '-cue-audio');
+  if (!path || !audio) return;
+  ensureCueAudioBoost(prefix);
+  setCueSpeed(prefix, document.getElementById(prefix + '-cue-speed')?.value || '1');
+  audio.src = '/api/audio-preview?path=' + encodeURIComponent(path);
+  audio.load();
+  audio.play().catch(() => {});
+}
+
+function markCuePoint(prefix, which) {
+  const audio = document.getElementById(prefix + '-cue-audio');
+  if (!audio || isNaN(audio.currentTime)) return;
+  const val = audio.currentTime.toFixed(2);
+  document.getElementById(prefix + '-' + which + '-sec').value = val;
+}
+
+function testCueSlice(prefix) {
+  const audio = document.getElementById(prefix + '-cue-audio');
+  const path = document.getElementById(prefix === 'cw' ? 'cw-param-text' : 'ev-param-text').value.trim();
+  if (!audio || !path) return;
+
+  ensureCueAudioBoost(prefix);
+  setCueSpeed(prefix, document.getElementById(prefix + '-cue-speed')?.value || '1');
+
+  const expectedSrc = '/api/audio-preview?path=' + encodeURIComponent(path);
+  if (!audio.src.endsWith(expectedSrc)) {
+    audio.src = expectedSrc;
+  }
+
+  const startSec = parseFloat(document.getElementById(prefix + '-start-sec').value) || 0;
+  const endSec = parseFloat(document.getElementById(prefix + '-end-sec').value) || 0;
+  const loop = document.getElementById(prefix + '-loop')?.checked || false;
+
+  if (cueLoopStopHandler) {
+    audio.removeEventListener('timeupdate', cueLoopStopHandler);
+  }
+  cueLoopStopHandler = () => {
+    if (endSec > startSec && audio.currentTime >= endSec) {
+      if (loop) {
+        audio.currentTime = startSec;
+      } else {
+        audio.pause();
+      }
+    }
+  };
+  audio.addEventListener('timeupdate', cueLoopStopHandler);
+  audio.currentTime = startSec;
+  audio.play().catch(() => {});
+}
+
 function renderAutoPlayButton() {
   const btn = document.getElementById('btn-autoplay');
   if (btn) {
@@ -689,8 +782,13 @@ async function openAddEventModal() {
 }
 
 function closeEventModal() {
+  stopCuePreview('ev');
   editingEventID = 0;
-  document.getElementById('event-modal').style.display = 'none';
+  setCueSpeed(prefix, '1');
+  const modal = document.getElementById('event-modal');
+  if (modal) {
+    modal.style.display = 'none';
+  }
 }
 
 function cancelEditEvent() {
@@ -1828,13 +1926,16 @@ async function updateCartPadFormUI() {
   const pSel = document.getElementById('cw-param-select');
   const pTog = document.getElementById('cw-toggle-state');
   const pLoop = document.getElementById('cw-loop-wrap');
+  const cwCue = document.getElementById('cw-cue-box');
 
   pText.style.display = 'none';
   pBtn.style.display = 'none';
   pSel.style.display = 'none';
   pTog.style.display = 'none';
-  pLoop.style.display = (at === 'play_audio') ? 'inline-flex' : 'none';
-  document.getElementById('cw-stream-dur').style.display = (at === 'play_stream') ? 'inline-block' : 'none';
+  pLoop.style.display = (at === 'play_audio' || at === 'play_audio_solo') ? 'inline-flex' : 'none';
+  if (cwCue) {
+    cwCue.style.display = (at === 'play_audio' || at === 'play_audio_solo') ? 'block' : 'none';
+  }
 
   const cwDur = document.getElementById('cw-stream-dur');
   if (cwDur) {
@@ -1875,7 +1976,20 @@ async function updateCartPadFormUI() {
   }
 }
 
+function stopCuePreview(prefix) {
+  const audio = document.getElementById(prefix + '-cue-audio');
+  if (!audio) return;
+  if (cueLoopStopHandler) {
+    audio.removeEventListener('timeupdate', cueLoopStopHandler);
+    cueLoopStopHandler = null;
+  }
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+}
+
 function closeCartPadModal() {
+  stopCuePreview('cw');
   editingCartSlot = 0;
   const modal = document.getElementById('cw-modal');
   if (modal) {

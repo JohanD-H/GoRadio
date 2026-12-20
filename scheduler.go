@@ -399,9 +399,12 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 	case "play_file", "play_audio_solo":
 		// ActionParam can be a plain file path OR JSON {"file":"...","mode":"now|next|queue"}
 		var opts struct {
-			File string `json:"file"`
-			Path string `json:"path"`
-			Mode string `json:"mode"` // "now" (interrupt), "next" (top of queue), or "queue" (append)
+			File         string  `json:"file"`
+			Path         string  `json:"path"`
+			Mode         string  `json:"mode"` // "now" (interrupt), "next" (top of queue), or "queue" (append)
+            StartSec     float64 `json:"start_sec"`
+            EndSec       float64 `json:"end_sec"`
+            Loop         bool    `json:"loop"`
 		}
 		raw := strings.TrimSpace(ev.ActionParam)
 		if strings.HasPrefix(raw, "{") {
@@ -415,7 +418,8 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 		if opts.Mode == "" {
 			opts.Mode = "next"
 		}
-		if err := engine.PlayStandaloneFile(opts.File, opts.Mode); err != nil {
+		//if err := engine.PlayStandaloneFile(opts.File, opts.Mode); err != nil {
+		if err := engine.PlayStandaloneCueFile(opts.File, opts.Mode, opts.StartSec, opts.EndSec, opts.Loop); err != nil {
 			logEventRun(db, ev.Name, "ERROR", err.Error())
 		} else {
 			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Playing audio file (%s): %s", opts.Mode, filepath.Base(opts.File)))
