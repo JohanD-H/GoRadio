@@ -263,6 +263,55 @@ func isStreamURL(path string) bool {
 	return strings.HasPrefix(p, "http://") || strings.HasPrefix(p, "https://")
 }
 
+func isLineInURI(path string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(path)), "linein://")
+}
+
+func parseLineInDevice(uri string) string {
+	dev := strings.TrimSpace(uri)
+	if len(dev) >= 9 && strings.EqualFold(dev[:9], "linein://") {
+		dev = strings.TrimSpace(dev[9:])
+	}
+	if dev == "" {
+		return "default"
+	}
+	return dev
+}
+
+// PlayLineIn switches the main deck to a live Microphone / Line-In source for durationSec seconds.
+func (p *PlayerEngine) PlayLineIn(device string, title string, durationSec float64, mode string) error {
+	dev := strings.TrimSpace(device)
+	if dev == "" {
+		dev = "default"
+	}
+	if durationSec <= 0 {
+		durationSec = 300 // default 5 minutes
+	}
+	if strings.TrimSpace(title) == "" {
+		title = "Line-In (" + dev + ")"
+	}
+
+	item := QueueItem{
+		TrackID:     0,
+		FilePath:    "linein://" + dev,
+		Artist:      "Live Input",
+		Title:       title,
+		Category:    "Line-In",
+		DurationSec: durationSec,
+	}
+
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "queue", "append":
+		p.AppendQueue([]QueueItem{item})
+	case "next", "top":
+		p.InsertTop([]QueueItem{item})
+	default: // "now" / immediate
+		p.InsertTop([]QueueItem{item})
+		p.Skip()
+	}
+	return nil
+}
+
 // PlayStreamURL plays an HTTP(S) audio stream on the main deck across FFmpeg or MPV.
 // durationSec: max playback length in seconds (<= 0 defaults to 3600s / 1 hour so it doesn't block forever).
 // mode: "now" (interrupt current track), "next" (top of queue), or "queue" (append).

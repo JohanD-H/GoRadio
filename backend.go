@@ -7,6 +7,7 @@ import (
 	"math"
 	"os/exec"
 	"path/filepath"
+    "runtime"
 	"strings"
 	"sync"
 	"time"
@@ -52,16 +53,44 @@ func (b *FFmpegPCMBackend) Play(filePath string, offsetSec float64, silenceAF st
 	b.mu.Unlock()
 
 	args := []string{"-v", "quiet"}
-	if isStreamURL(filePath) {
+	if isLineInURI(filePath) {
+		dev := parseLineInDevice(filePath)
+		args = append(args, "-fflags", "nobuffer", "-flags", "low_delay")
+		switch runtime.GOOS {
+		case "windows":
+			if strings.EqualFold(dev, "default") {
+				if devs, err := getAudioInputDevices(); err == nil && len(devs) > 0 {
+					dev = devs[0]
+				}
+			}
+			args = append(args, "-f", "dshow", "-i", "audio="+dev)
+		case "darwin":
+			// Accepts "[0] Built-in Microphone" or "0" -> ":0"
+			idx := "0"
+			if strings.HasPrefix(dev, "[") {
+				if end := strings.Index(dev, "]"); end > 1 {
+					idx = dev[1:end]
+				}
+			} else if !strings.EqualFold(dev, "default") {
+				idx = dev
+			}
+			args = append(args, "-f", "avfoundation", "-i", ":"+idx)
+		default: // linux (PulseAudio / PipeWire)
+			args = append(args, "-f", "pulse", "-i", dev)
+		}
+	} else if isStreamURL(filePath) {
 		args = append(args,
 			"-reconnect", "1",
 			"-reconnect_streamed", "1",
 			"-reconnect_delay_max", "5",
+			"-i", filePath,
 		)
-	} else if offsetSec > 0.5 && overlayWav == "" {
-		args = append(args, "-ss", fmt.Sprintf("%.2f", offsetSec))
+	} else {
+		if offsetSec > 0.5 && overlayWav == "" {
+			args = append(args, "-ss", fmt.Sprintf("%.2f", offsetSec))
+		}
+		args = append(args, "-i", filePath)
 	}
-	args = append(args, "-i", filePath)
 
 	if overlayWav != "" {
 		if wavDur <= 0 {
@@ -204,7 +233,7 @@ func (m *MPVBackend) Play(filePath string, offsetSec float64, silenceAF string, 
 			args = append(args, "--audio-device="+dev)
 		}
 	}
-	if !isStreamURL(filePath) && offsetSec > 0.5 && overlayWav == "" {
+	if !isStreamURL(filePath) && !isLineInURI(filePath) && offsetSec > 0.5 && overlayWav == "" {
 		args = append(args, fmt.Sprintf("--start=%.2f", offsetSec))
 	}
 
@@ -241,6 +270,34 @@ func (m *MPVBackend) Play(filePath string, offsetSec float64, silenceAF string, 
 			args = append(args, "--af=lavfi=["+af+"]")
 		}
 	}
+
+	targetInput := filePath
+	if isLineInURI(filePath) {
+		dev := parseLineInDevice(filePath)
+		args = append(args, "--profile=low-latency", "--untimed", "--cache=no")
+		switch runtime.GOOS {
+		case "windows":
+			if strings.EqualFold(dev, "default") {
+				if devs, err := getAudioInputDevices(); err == nil && len(devs) > 0 {
+					dev = devs[0]
+				}
+			}
+			targetInput = "avdevice://dshow:audio=" + dev
+		case "darwin":
+			idx := "0"
+			if strings.HasPrefix(dev, "[") {
+				if end := strings.Index(dev, "]"); end > 1 {
+					idx = dev[1:end]
+				}
+			} else if !strings.EqualFold(dev, "default") {
+				idx = dev
+			}
+			targetInput = "avdevice://avfoundation::" + idx
+		default: // linux
+			targetInput = "avdevice://pulse:" + dev
+		}
+	}
+	args = append(args, targetInput)
 
 	args = append(args, filePath)
 

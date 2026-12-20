@@ -284,6 +284,7 @@
         <option value="play_file">Play Audio File (No Overlay)</option>
         <option value="play_category">Play Track from Category</option>
         <option value="play_stream">Play Streaming Media URL</option>
+        <option value="play_linein">Play Microphone / Line-In</option>  
         <option value="switch_rotation">Switch Active Rotation</option>
         <option value="toggle_event">Enable / Disable Event</option>
         <option value="toggle_announcements">Enable / Disable Announcements</option>
@@ -426,6 +427,16 @@
     <input type="number" id="stream-dur" value="1800" min="5" placeholder="Duration (sec)" style="width:130px;">
     <button class="primary" onclick="addStreamToCategory()">+ Add Stream URL</button>
   </div>
+  
+  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px;">
+    <select id="linein-dev-select" style="min-width:260px;">
+      <option value="default">Default OS Microphone / Line-In</option>
+    </select>
+    <input type="text" id="linein-title" placeholder="Label (e.g. Studio Mic / News Feed)" style="min-width:190px;">
+    <select id="linein-cat-select"></select>
+    <input type="number" id="linein-dur" value="300" min="5" placeholder="Duration (sec)" style="width:130px;">
+    <button class="primary" onclick="addLineInToCategory()">+ Add Line-In</button>
+  </div>
 
   <div class="card">
     <h2>Categories &amp; Track Manager</h2>
@@ -502,6 +513,7 @@
         <option value="play_audio">Play Audio File (Instant Overlay)</option>
         <option value="play_audio_solo">Play Audio File (Instant Solo / No Overlay)</option>
         <option value="play_stream">Play Streaming Media URL</option>
+        <option value="play_linein">Play Microphone / Line-In</option>
         <option value="queue_audio">Queue Audio File (Top of Queue)</option>
         <option value="trigger_event">Trigger Scheduled Event</option>
         <option value="script">Run External Script</option>

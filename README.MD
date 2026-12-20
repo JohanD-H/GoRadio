@@ -20,7 +20,6 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Choose between the built-in **FFmpeg PCM** engine or **MPV (IPC)** backend, routing audio to any OS sound card or Virtual Audio Cable.
   - Configurable **Crossfading** (`0–15s`) for smooth, gap-free transitions between music tracks while automatically bypassing short jingles, spoken announcements, news, and weather bulletins.
   - Live volume control (`0–100%`) persisted across restarts, seamless mid-track Pause/Resume, and visual end-of-track countdown warnings.
-  - **Output Gain Boost (`0–24 dB`) with Peak Limiter:** Applies real-time dB amplification (`volume` + `alimiter` at `0.98`) across music tracks, DJ voiceovers, time announcements, and cartwall pads—ideal for driving low-output USB DACs or FM transmitters without digital clipping.
   - Optional real-time **Start Silence** and **End Silence** trimming (`silenceremove`) with adjustable dB threshold.
 - **Output Gain Boost (`0–24 dB`) with Peak Limiter:** Applies real-time dB amplification (`volume` + `alimiter` at `0.98`) across music tracks, DJ voiceovers, time announcements, and cartwall pads—ideal for driving low-output USB DACs or FM transmitters without digital clipping.
 - **Flexible Event Scheduler:**
@@ -36,6 +35,9 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - One-click **Export .csv** downloads filtered play logs or top-track reports with the selected category and date range automatically embedded in the filename (ideal for music licensing and ASCAP/BMI reporting).
 - **Portable Backup & Transfer:**
   - One-click JSON export/import in the Web UI transfers all Station Settings, DJ Announcements, Categories, Rotations, and Scheduled Events cleanly across machines or operating systems.
+- **Solo Audio File Playback (`play_file` / `play_audio_solo`):** Trigger local audio files from Scheduled Events or Cartwall pads to play immediately on the main deck without overlaying active music.
+- **Streaming Media URLs (`http://` / `https://`):** Add Icecast, Shoutcast, or HLS relays to any Category, Event, or Cartwall pad with automatic HTTP reconnection, `-clean` protection, and configurable duration cutoffs across FFmpeg and MPV.
+- **Microphone & Line-In Capture (`linein://`):** Select OS capture devices (DirectShow, PulseAudio/PipeWire, AVFoundation) in Categories, Events, or Cartwall with low-latency capture and timed return to rotation.
 
 ---
 

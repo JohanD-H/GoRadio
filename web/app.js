@@ -498,11 +498,16 @@ async function updateEventFormUI() {
   const pSayMode = document.getElementById('ev-saytime-mode');
   const pToggleState = document.getElementById('ev-toggle-state');
   const pSepBox = document.getElementById('ev-sep-box');
-
+  
   document.getElementById('sched-nth-wrap').style.display = (st === 'nth_weekday') ? 'inline-block' : 'none';
   document.getElementById('ev-silence-box').style.display = (at === 'set_silence') ? 'inline-flex' : 'none';
   document.getElementById('ev-playfile-mode').style.display = (at === 'play_file') ? 'inline-block' : 'none';
-  document.getElementById('ev-stream-dur').style.display = (at === 'play_stream') ? 'inline-block' : 'none';
+
+  const durEl = document.getElementById('ev-stream-dur');
+  if (durEl) {
+    durEl.style.display = (at === 'play_stream' || at === 'play_linein') ? 'inline-block' : 'none';
+    durEl.placeholder = (at === 'play_linein') ? 'Duration (sec, e.g. 300)' : 'Duration (sec, e.g. 1800)';
+  }
 
   pText.style.display = 'none';
   pBtn.style.display = 'none';
@@ -567,6 +572,25 @@ async function updateEventFormUI() {
   } else if (at === 'play_stream') {
     pText.style.display = 'inline-block';
     pText.placeholder = 'Stream URL (https://...)';
+  } else if (at === 'play_linein') {
+    pSel.style.display = 'inline-block';
+    await populateInputDevices(pSel);
+  }
+}
+
+async function populateInputDevices(selectEl) {
+  if (!selectEl) return;
+  selectEl.innerHTML = '<option value="default">Default OS Microphone / Line-In</option>';
+  try {
+    const res = await fetch('/api/input-devices');
+    if (!res.ok) return;
+    const devs = (await res.json()) || [];
+    selectEl.innerHTML += devs.map(d => {
+      const safe = d.replace(/"/g, '&quot;');
+      return `<option value="${safe}">${escHtml(d)}</option>`;
+    }).join('');
+  } catch (err) {
+    console.warn('Could not load /api/input-devices:', err);
   }
 }
 
@@ -759,6 +783,15 @@ async function editEvent(idx) {
       document.getElementById('ev-param-text').value = e.action_param;
       document.getElementById('ev-stream-dur').value = '';
     }
+  } else if (e.action_type === 'play_linein') {
+    if (e.action_param.startsWith('{')) {
+      const parsed = JSON.parse(e.action_param);
+      document.getElementById('ev-param-select').value = parsed.device || 'default';
+      document.getElementById('ev-stream-dur').value = parsed.duration_sec || '';
+    } else {
+      document.getElementById('ev-param-select').value = e.action_param || 'default';
+      document.getElementById('ev-stream-dur').value = '';
+    }
   } else {
     document.getElementById('ev-param-text').value = e.action_param;
   }
@@ -846,6 +879,14 @@ async function saveEvent() {
     const dur = parseInt(document.getElementById('ev-stream-dur').value) || 0;
     actionParam = JSON.stringify({
       url: document.getElementById('ev-param-text').value.trim(),
+      title: document.getElementById('ev-name').value.trim(),
+      duration_sec: dur,
+      mode: 'now'
+    });
+  } else if (at === 'play_linein') {
+    const dur = parseInt(document.getElementById('ev-stream-dur').value) || 0;
+    actionParam = JSON.stringify({
+      device: document.getElementById('ev-param-select').value || 'default',
       title: document.getElementById('ev-name').value.trim(),
       duration_sec: dur,
       mode: 'now'
@@ -1062,6 +1103,31 @@ async function loadTrackManager() {
     streamCatSel.innerHTML = allCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
   }
 
+  const lineInCatSel = document.getElementById('linein-cat-select');
+  if (lineInCatSel) {
+    lineInCatSel.innerHTML = allCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  }
+  await populateInputDevices(document.getElementById('linein-dev-select'));
+
+  loadManagedTracks(1);
+}
+
+async function addLineInToCategory() {
+  const device = document.getElementById('linein-dev-select').value || 'default';
+  const title = document.getElementById('linein-title').value.trim();
+  const category_id = parseInt(document.getElementById('linein-cat-select').value) || 1;
+  const duration_sec = parseInt(document.getElementById('linein-dur').value) || 300;
+
+  const res = await fetch('/api/manage/linein', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ device, title, category_id, duration_sec })
+  });
+  if (!res.ok) {
+    alert('Failed to add Line-In source: ' + await res.text());
+    return;
+  }
+  document.getElementById('linein-title').value = '';
   loadManagedTracks(1);
 }
 
@@ -1527,6 +1593,8 @@ function renderCartwall() {
       badge = `${p.action_param} dB`;
     } else if (p.action_type === 'play_audio_solo') {
       badge = 'SOLO';
+    } else if (p.action_type === 'play_linein') {
+      badge = 'LINE-IN';
     }
 
     return `<button type="button" onclick="onCartPadClick(${p.slot})"
@@ -1596,6 +1664,15 @@ async function openCartPadModal(slot) {
       document.getElementById('cw-param-text').value = pad.action_param || '';
       document.getElementById('cw-stream-dur').value = '';
     }
+  } else if (at === 'play_linein') {
+    if (pad.action_param && pad.action_param.startsWith('{')) {
+      const parsed = JSON.parse(pad.action_param);
+      document.getElementById('cw-param-select').value = parsed.device || 'default';
+      document.getElementById('cw-stream-dur').value = parsed.duration_sec || '';
+    } else {
+      document.getElementById('cw-param-select').value = pad.action_param || 'default';
+      document.getElementById('cw-stream-dur').value = '';
+    }
   } else {
     document.getElementById('cw-param-text').value = pad.action_param || '';
   }
@@ -1618,6 +1695,14 @@ async function saveCartPad() {
     const dur = parseInt(document.getElementById('cw-stream-dur').value) || 0;
     param = JSON.stringify({
       url: document.getElementById('cw-param-text').value.trim(),
+      title: document.getElementById('cw-label').value.trim(),
+      duration_sec: dur,
+      mode: 'now'
+    });
+  } else if (at === 'play_linein') {
+    const dur = parseInt(document.getElementById('cw-stream-dur').value) || 0;
+    param = JSON.stringify({
+      device: document.getElementById('cw-param-select').value || 'default',
       title: document.getElementById('cw-label').value.trim(),
       duration_sec: dur,
       mode: 'now'
@@ -1679,6 +1764,12 @@ async function updateCartPadFormUI() {
   pLoop.style.display = (at === 'play_audio') ? 'inline-flex' : 'none';
   document.getElementById('cw-stream-dur').style.display = (at === 'play_stream') ? 'inline-block' : 'none';
 
+  const cwDur = document.getElementById('cw-stream-dur');
+  if (cwDur) {
+    cwDur.style.display = (at === 'play_stream' || at === 'play_linein') ? 'inline-block' : 'none';
+    cwDur.placeholder = (at === 'play_linein') ? 'Max duration (sec, default 300)' : 'Max duration (sec, blank = 1h)';
+  }
+
   if (at === 'play_audio' || at === 'play_audio_solo' || at === 'queue_audio' || at === 'script') {
     pText.style.display = 'inline-block';
     pText.placeholder = (at === 'script') ? 'Script path (C:/.../script.ps1)' : 'Audio file path (C:/.../sfx.mp3)';
@@ -1706,6 +1797,9 @@ async function updateCartPadFormUI() {
   } else if (at === 'play_stream') {
     pText.style.display = 'inline-block';
     pText.placeholder = 'Stream URL (https://...)';
+  } else if (at === 'play_linein') {
+    pSel.style.display = 'inline-block';
+    await populateInputDevices(pSel);
   }
 }
 

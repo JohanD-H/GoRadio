@@ -23,6 +23,11 @@ $targets = @(
 if (Test-Path "dist") { Remove-Item -Recurse -Force "dist" }
 New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 
+Write-Host "Verifying web/app.js..." -ForegroundColor Yellow
+node --check web/app.js
+Write-Host "Scaning source code for suspicious constructs/bugs..." -ForegroundColor Yellow
+go vet ./...
+
 Write-Host "Building GoRadio ($Version)..." -ForegroundColor Yellow
 
 $ldflags = "-s -w -X main.version=$Version"

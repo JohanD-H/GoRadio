@@ -557,6 +557,61 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
         writeJSON(w, devs)
     })
 
+	// List OS audio capture (microphone / line-in) devices
+	mux.HandleFunc("/api/input-devices", func(w http.ResponseWriter, r *http.Request) {
+		devs, _ := getAudioInputDevices()
+		if devs == nil {
+			devs = []string{}
+		}
+		writeJSON(w, devs)
+	})
+
+	// Add a Microphone / Line-In source into a Category
+	mux.HandleFunc("/api/manage/linein", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			Device      string  `json:"device"`
+			Title       string  `json:"title"`
+			CategoryID  int     `json:"category_id"`
+			DurationSec float64 `json:"duration_sec"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		dev := strings.TrimSpace(body.Device)
+		if dev == "" {
+			dev = "default"
+		}
+		if body.CategoryID <= 0 {
+			body.CategoryID = 1
+		}
+		if body.DurationSec <= 0 {
+			body.DurationSec = 300 // default 5 minutes
+		}
+		title := strings.TrimSpace(body.Title)
+		if title == "" {
+			title = "Line-In (" + dev + ")"
+		}
+		uri := "linein://" + dev
+
+		_, err := db.Exec(`
+			INSERT INTO tracks (file_path, artist, title, album, genre, duration_sec, category_id, enabled)
+			VALUES (?, 'Live Input', ?, '', 'Line-In', ?, ?, 1)
+			ON CONFLICT(file_path) DO UPDATE SET
+				title=excluded.title, duration_sec=excluded.duration_sec, category_id=excluded.category_id, enabled=1`,
+			uri, title, body.DurationSec, body.CategoryID,
+		)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+
 	// Recent Event Execution Logs (last 30)
 	mux.HandleFunc("/api/event-logs", func(w http.ResponseWriter, r *http.Request) {
 		rows, _ := db.Query(`

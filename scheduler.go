@@ -446,6 +446,31 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Started stream (%s, %.0fs): %s", opts.Mode, opts.DurationSec, opts.URL))
 		}
 
+	case "play_linein":
+		var opts struct {
+			Device      string  `json:"device"`
+			Title       string  `json:"title"`
+			DurationSec float64 `json:"duration_sec"`
+			Mode        string  `json:"mode"` // "now" or "next"
+		}
+		raw := strings.TrimSpace(ev.ActionParam)
+		if strings.HasPrefix(raw, "{") {
+			_ = json.Unmarshal([]byte(raw), &opts)
+		} else {
+			opts.Device = raw
+		}
+		if opts.Title == "" {
+			opts.Title = ev.Name
+		}
+		if opts.Mode == "" {
+			opts.Mode = "now"
+		}
+		if err := engine.PlayLineIn(opts.Device, opts.Title, opts.DurationSec, opts.Mode); err != nil {
+			logEventRun(db, ev.Name, "ERROR", err.Error())
+		} else {
+			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Opened Line-In (%s, %.0fs): %s", opts.Mode, opts.DurationSec, opts.Device))
+		}
+
 	case "set_volume":
 		vol, err := strconv.Atoi(strings.TrimSpace(ev.ActionParam))
 		if err == nil {

@@ -43,10 +43,9 @@ Updated Config/*.example.json files to support the latest features
 Play History & Top Tracks filtering + CSV export
 Event, play audio file (no overlay), also in cartwall
 Play a streaming media URL, category, event, cardwall
+Play from microphone/line-in, category, event, cartwall
 
 To implement:
-Play a streaming media URL, category, event, cardwall
-Play from microphone/line-in, category, event, cartwall
 IceCast/ShoutCast
 Equalizer
 Queue points (Start and End) on playing audio files events
