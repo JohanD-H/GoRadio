@@ -182,3 +182,51 @@ func TestResolveOrCreateCategoryIDAndCleanMissingTracks(t *testing.T) {
 		t.Errorf("expected 2 live tracks to survive cleanMissingTracks, got %d", count)
 	}
 }
+
+func TestPlayStandaloneCueFileValidationAndQueue(t *testing.T) {
+	engine := &PlayerEngine{}
+
+	tmpFile := filepath.Join(t.TempDir(), "pump_up_hook.mp3")
+	if err := os.WriteFile(tmpFile, []byte("dummy"), 0644); err != nil {
+		t.Fatalf("failed to create temp file: %v", err)
+	}
+
+	// End cue <= Start cue should fail when endSec > 0
+	if err := engine.PlayStandaloneCueFile(tmpFile, "next", 12.5, 10.0, false); err == nil {
+		t.Fatalf("expected error when endSec <= startSec, got nil")
+	}
+	if err := engine.PlayStandaloneCueFile(tmpFile, "next", 5.0, 5.0, true); err == nil {
+		t.Fatalf("expected error when endSec == startSec, got nil")
+	}
+
+	// Valid cue slice with loop enabled (negative startSec should clamp to 0)
+	if err := engine.PlayStandaloneCueFile(tmpFile, "next", -2.0, 4.75, true); err != nil {
+		t.Fatalf("PlayStandaloneCueFile failed: %v", err)
+	}
+
+	item, ok := engine.PopNext()
+	if !ok {
+		t.Fatalf("expected PopNext() to return queued cue item")
+	}
+	if item.StartSec != 0 || item.EndSec != 4.75 || !item.Loop {
+		t.Errorf("unexpected cue fields: StartSec=%.2f, EndSec=%.2f, Loop=%v", item.StartSec, item.EndSec, item.Loop)
+	}
+}
+
+func TestGetStateCueSliceElapsedAndRemaining(t *testing.T) {
+	engine := &PlayerEngine{
+		volume: 80,
+		paused: true,
+		current: NowPlayingState{
+			IsPlaying:   true,
+			DurationSec: 5.0,  // slice length (15.0s - 10.0s)
+			StartSec:    10.0, // cue-in point
+			SeekOffset:  12.0, // 2.0s into the cue slice
+		},
+	}
+
+	st := engine.GetState()
+	if st.ElapsedSec != 2.0 || st.RemainingSec != 3.0 {
+		t.Errorf("paused cue state = (elapsed=%.2f, rem=%.2f), want (2.00, 3.00)", st.ElapsedSec, st.RemainingSec)
+	}
+}

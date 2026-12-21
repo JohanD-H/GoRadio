@@ -10,8 +10,9 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
 - **Live Broadcast Console & Universal Multi-Page Cartwall:**
   - Sticky top navigation bar with a high-visibility studio countdown timer, live volume slider, and priority queue view.
   - **Live Auto-Play Toggle & Manual Queue Mode:** Switch between continuous rotation playback (**Auto-Play: ON**) and **Manual Queue Mode** (**Auto-Play: OFF**) directly from the Live console. When turned off, the current track finishes cleanly, any manually queued tracks play through, and GoRadio pauses automatic rotation with a clear `MANUAL QUEUE` indicator.
-  - **Multi-Page Universal Cartwall (`cartwall.json`):** Create, rename, and switch between multiple named 24-pad cartwalls (e.g., per DJ or show) with custom pad colors, audio looping (`play_audio` instant overlay/bed), priority queuing (`queue_audio`), or one-click triggers for saved events, external scripts, rotations, categories, time announcements, volume/output gain presets, and track skips.
-  - **Live Console Logs Tab:** Mirrors `stdout` and `stderr` in real time inside the browser with color-coded highlighting and auto-scroll.
+  - **Multi-Page Universal Cartwall (`cartwall.json`):** Create, rename, and switch between multiple named 24-pad cartwalls (e.g., per DJ or show) with custom pad colors, audio looping (`play_audio` instant overlay/bed), instant solo interruption (`play_audio_solo`), priority queuing (`queue_audio`), live streams (`play_stream`), microphone/line-in inputs (`play_linein`), or one-click triggers for saved events, external scripts, rotations, categories, time announcements, volume/output gain presets, and track skips.
+  - **Cue-In / Cue-Out Markers & Audio Previewer:** Set precision `Start (s)` and `End (s)` cue points on audio files in Cartwall pads and Scheduled Events (with optional looping) using the built-in browser `<audio>` cue previewer featuring `0.5x`/`0.75x`/`1.0x` pitch-preserved speed control and up to `300%` Web Audio gain boost.
+  - **Live Console Logs Tab:** Mirrors `stdout` and `stderr` in real time inside the browser with color-coded highlighting, auto-scroll, selection-safe copying, and `.txt` log download.
 - **Intelligent Rotation & Separation Engine:**
   - Supports `Least Recently Played`, `Least Played`, `Random`, and **Custom SQL** selection rules.
   - Configurable separation timers (`Minutes`, `Hours`, `Days`, `Weeks`) for **Artist** (including optional multi-artist tag splitting), **Song Title** (prevents covers/remixes from clustering), and **Exact Track (Artist + Title)**.
@@ -22,9 +23,12 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Live volume control (`0–100%`) persisted across restarts, seamless mid-track Pause/Resume, and visual end-of-track countdown warnings.
   - Optional real-time **Start Silence** and **End Silence** trimming (`silenceremove`) with adjustable dB threshold.
 - **Output Gain Boost (`0–24 dB`) with Peak Limiter:** Applies real-time dB amplification (`volume` + `alimiter` at `0.98`) across music tracks, DJ voiceovers, time announcements, and cartwall pads—ideal for driving low-output USB DACs or FM transmitters without digital clipping.
+- **Live Streaming Media URLs & Microphone / Line-In Inputs:**
+  - **Streaming Media URLs (`http://` / `https://`):** Add Icecast, Shoutcast, or HLS relays directly into any Category (including creating new categories inline) or trigger them from Scheduled Events and Cartwall pads with automatic HTTP reconnection, `-clean` protection, and configurable max-duration cutoffs across both FFmpeg and MPV.
+  - **Microphone & Line-In Capture (`linein://`):** Select OS capture devices (DirectShow on Windows, PulseAudio/PipeWire on Linux, AVFoundation on macOS) in Categories, Events, or Cartwall with low-latency capture and timed return to rotation.
 - **Flexible Event Scheduler:**
   - Supports `Every X Minutes`, `Hourly`, `Even Hours`, `Odd Hours`, `Daily`, `Weekly` (multi-day), `1st Day of Month`, `Last Day of Month`, `Yearly (MM-DD)`, and `Nth Weekday of Month` (e.g., 1st Sunday of December), plus a live **Next Scheduled Event** countdown banner.
-  - **Built-in Actions:** `Say Current Time` (`Overlay`, `Pause & Resume`, or `Queue` modes), `Play Track from Category`, `Switch Active Rotation`, `Enable / Disable Event`, `Enable / Disable Announcements`, `Set Rotation Separation`, `Set Silence Trimming`, `Scan Music Folder`, `Clean Missing Tracks`, `Set Volume`, `Set Output Gain`, and `Skip Current Track`.
+  - **Built-in Actions:** `Say Current Time` (`Overlay`, `Pause & Resume`, or `Queue` modes), `Play Track from Category`, `Play Audio File (No Overlay)` (with optional `Start`/`End` cue points and looping), `Play Streaming Media URL`, `Play Microphone / Line-In`, `Switch Active Rotation`, `Enable / Disable Event`, `Enable / Disable Announcements`, `Set Rotation Separation`, `Set Silence Trimming`, `Scan Music Folder`, `Clean Missing Tracks`, `Set Volume`, `Set Output Gain`, and `Skip Current Track`.
   - **External Script Hooks:** Runs PowerShell (`.ps1`), Batch (`.bat`), or Bash (`.sh`) scripts with optional CLI arguments, pipes live playback state (`is_playing`, `remaining_sec`, `artist`, `title`, `category`) via `stdin`, and parses JSON responses on `stdout`.
 - **Text-to-Speech (TTS) DJ Announcements (`announcements.json`):**
   - Independent `Pre` and `Post` announcement intervals (e.g., pre-announce every 3rd song, back-announce every 5th song with a full list of `%recent_tracks%`).
@@ -34,10 +38,7 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Filter **Recently Played** logs by date range (**All Time**, **Today**, **Last 7 Days**, **Last 30 Days**, or custom **From / To** dates), category, and row limit (`25` to `5,000` entries), and filter **Most Played Tracks** by category and limit (`25` to `500`).
   - One-click **Export .csv** downloads filtered play logs or top-track reports with the selected category and date range automatically embedded in the filename (ideal for music licensing and ASCAP/BMI reporting).
 - **Portable Backup & Transfer:**
-  - One-click JSON export/import in the Web UI transfers all Station Settings, DJ Announcements, Categories, Rotations, and Scheduled Events cleanly across machines or operating systems.
-- **Solo Audio File Playback (`play_file` / `play_audio_solo`):** Trigger local audio files from Scheduled Events or Cartwall pads to play immediately on the main deck without overlaying active music.
-- **Streaming Media URLs (`http://` / `https://`):** Add Icecast, Shoutcast, or HLS relays to any Category, Event, or Cartwall pad with automatic HTTP reconnection, `-clean` protection, and configurable duration cutoffs across FFmpeg and MPV.
-- **Microphone & Line-In Capture (`linein://`):** Select OS capture devices (DirectShow, PulseAudio/PipeWire, AVFoundation) in Categories, Events, or Cartwall with low-latency capture and timed return to rotation.
+  - One-click JSON export/import in the Web UI transfers all Station Settings, DJ Announcements, Categories, Rotations, Scheduled Events, and Cartwalls cleanly across machines or operating systems.
 
 ---
 
