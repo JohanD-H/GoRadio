@@ -23,6 +23,17 @@ type AppConfig struct {
 	PlayerBackend      string  `json:"player_backend"` // "ffmpeg" or "mpv"
 	CrossfadeSec       float64 `json:"crossfade_sec"`  // 0 = off, default 4.0
     OutputGainDB       float64 `json:"output_gain_db"`
+	// Built-in HTTP stream (/stream.mp3) & External Icecast/Shoutcast Source
+	StreamEnabled     bool   `json:"stream_enabled"`
+	StreamBitrate     int    `json:"stream_bitrate"`      // e.g. 128, 192, 320 kbps
+	StreamName        string `json:"stream_name"`         // Station name shown in players
+	StreamGenre       string `json:"stream_genre"`        // e.g. "Hits", "Rock"
+	IcecastEnabled    bool   `json:"icecast_enabled"`
+	IcecastHost       string `json:"icecast_host"`        // e.g. "127.0.0.1" or "https://example.com"
+	IcecastPort       int    `json:"icecast_port"`        // e.g. 8000
+	IcecastMount      string `json:"icecast_mount"`       // e.g. "/stream.mp3" (or "/" for Shoutcast)
+	IcecastUser       string `json:"icecast_user"`        // default "source"
+	IcecastPassword   string `json:"icecast_password"`
 }
 
 func loadConfig(path string) AppConfig {
@@ -38,6 +49,10 @@ func loadConfig(path string) AppConfig {
 		TrimEndSilence:     false,
 		SilenceThresholdDB: -70,
         CrossfadeSec:       4,
+        StreamBitrate:      128,
+        IcecastPort:        8000, 
+        IcecastMount:       "/stream.mp3",
+        IcecastUser:        "source",
 	}
 
 	data, err := os.ReadFile(path)

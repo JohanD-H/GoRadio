@@ -496,6 +496,7 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 			cfg := loadConfig("config.json") // preserve fields not in the Settings form (like Volume)
 			if json.NewDecoder(r.Body).Decode(&cfg) == nil {
 				saveConfig("config.json", cfg)
+                globalStreamer.StartOrReload(cfg)
 			}
 			w.WriteHeader(http.StatusOK)
 			return
@@ -1080,6 +1081,13 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 		}
 		http.ServeFile(w, r, cleanPath)
 	})
+    
+    mux.HandleFunc("/stream.mp3", globalStreamer.ServeHTTP)
+
+    mux.HandleFunc("/api/stream/status", func(w http.ResponseWriter, r *http.Request) {
+        w.Header().Set("Content-Type", "application/json")
+        _ = json.NewEncoder(w).Encode(globalStreamer.Stats(r.Host))
+    })
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

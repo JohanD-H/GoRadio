@@ -108,6 +108,9 @@ func main() {
 		fmt.Println("Scan complete.")
 	}
 
+    globalStreamer.StartOrReload(cfg)
+    defer globalStreamer.Stop()
+
 	// Start server & playback engine unless running a one-off CLI scan/clean without -play
 	shouldRunServer := *play || (*scanPath == "" && !*clean)
 	if shouldRunServer {

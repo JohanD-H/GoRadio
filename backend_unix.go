@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+    "strings"
     "sync/atomic"
 	"time"
 )
@@ -20,8 +21,17 @@ func defaultMPVIPCPath() string {
 	return filepath.Join(os.TempDir(), fmt.Sprintf("goradio-mpv-%d-%d.sock", os.Getpid(), mpvSockSeq.Add(1)))
 }
 
-func playPCMStream(r io.Reader, deviceName string, getVol func() int, isStopped func() bool) error {
+func playPCMStreamBus(r io.Reader, deviceName string, getVol func() int, isStopped func() bool, bus int) error {
+	if strings.EqualFold(deviceName, "none") || strings.EqualFold(deviceName, "null") {
+		return playPCMHeadless(r, getVol, isStopped)
+	}
+
 	var cmd *exec.Cmd
+    
+	if strings.EqualFold(deviceName, "none") || strings.EqualFold(deviceName, "null") {
+		return playPCMHeadless(r, getVol, isStopped)
+	}
+
 	if runtime.GOOS == "darwin" {
 		// macOS: stream raw PCM via sox/play or afplay fallback
 		cmd = exec.Command("play", "-q", "-t", "raw", "-r", "44100", "-e", "signed", "-b", "16", "-c", "2", "-")
@@ -47,7 +57,8 @@ func playPCMStream(r io.Reader, deviceName string, getVol func() int, isStopped 
 		return err
 	}
 	if err := cmd.Start(); err != nil {
-		return err
+		fmt.Printf("[Audio] Sound device unavailable (%v), falling back to headless stream output\n", err)
+		return playPCMHeadless(r, getVol, isStopped)
 	}
 	defer func() {
 		_ = stdin.Close()
@@ -65,6 +76,7 @@ func playPCMStream(r io.Reader, deviceName string, getVol func() int, isStopped 
 		n, err := io.ReadFull(r, buf)
 		if n > 0 {
 			scalePCM16(buf[:n], getVol())
+            globalStreamer.FeedBusPCM(bus, buf[:n])
 			if _, wErr := stdin.Write(buf[:n]); wErr != nil {
 				return wErr
 			}
@@ -74,6 +86,11 @@ func playPCMStream(r io.Reader, deviceName string, getVol func() int, isStopped 
 		}
 	}
 }
+
+func playPCMStream(r io.Reader, deviceName string, getVol func() int, isStopped func() bool) error {
+	return playPCMStreamBus(r, deviceName, getVol, isStopped, 0)
+}
+
 
 func resolveMPVDevice(deviceName string) string {
 	if runtime.GOOS == "darwin" {

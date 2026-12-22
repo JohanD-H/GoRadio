@@ -89,7 +89,11 @@ func resolveWaveOutDeviceID(deviceName string) uintptr {
 	return waveMapper
 }
 
-func playPCMStream(r io.Reader, deviceName string, getVol func() int, isStopped func() bool) error {
+func playPCMStreamBus(r io.Reader, deviceName string, getVol func() int, isStopped func() bool, bus int) error {
+	if strings.EqualFold(deviceName, "none") || strings.EqualFold(deviceName, "null") {
+		return playPCMHeadless(r, getVol, isStopped)
+	}
+
 	wfx := waveFormatEx{
 		FormatTag:      1, // WAVE_FORMAT_PCM
 		Channels:       2,
@@ -108,7 +112,8 @@ func playPCMStream(r io.Reader, deviceName string, getVol func() int, isStopped 
 		0, 0, 0,
 	)
 	if ret != 0 {
-		return fmt.Errorf("waveOutOpen failed with code %d", ret)
+		fmt.Printf("[Audio] waveOutOpen failed (code %d), falling back to headless stream output\n", ret)
+		return playPCMHeadless(r, getVol, isStopped)
 	}
 	defer func() {
 		procWaveOutReset.Call(hWaveOut)
@@ -150,6 +155,7 @@ func playPCMStream(r io.Reader, deviceName string, getVol func() int, isStopped 
 		n, err := io.ReadFull(r, buffers[idx])
 		if n > 0 {
 			scalePCM16(buffers[idx][:n], getVol())
+            globalStreamer.FeedBusPCM(bus, buffers[idx][:n])
 			hdr.BufferLength = uint32(n)
 			hdr.Flags &^= whdrDone
 			procWaveOutWrite.Call(hWaveOut, uintptr(unsafe.Pointer(hdr)), unsafe.Sizeof(*hdr))
@@ -165,6 +171,10 @@ func playPCMStream(r io.Reader, deviceName string, getVol func() int, isStopped 
 			return nil
 		}
 	}
+}
+
+func playPCMStream(r io.Reader, deviceName string, getVol func() int, isStopped func() bool) error {
+	return playPCMStreamBus(r, deviceName, getVol, isStopped, 0)
 }
 
 func resolveMPVDevice(deviceName string) string {

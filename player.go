@@ -403,6 +403,8 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 
 		fmt.Printf("[%s] [%s] Now Playing: %s - %s (%.0fs)\n",
 			time.Now().Format("15:04:05"), next.Category, next.Artist, next.Title, duration)
+        
+        globalStreamer.UpdateMetadata(next.Artist, next.Title)
 
 		if next.TrackID > 0 {
 			_, _ = db.Exec(`INSERT INTO play_history (track_id) VALUES (?)`, next.TrackID)

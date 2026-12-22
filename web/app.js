@@ -19,6 +19,68 @@ let cueLoopStopHandler = null;
 
 const cueGainNodes = {};
 
+async function updateStreamStatus() {
+  try {
+    const res = await fetch('/api/stream/status');
+    if (!res.ok) return;
+    const st = await res.json();
+    const bar = document.getElementById('stream-bar');
+    if (!bar) return;
+
+    if (!st.stream_enabled && !st.icecast_enabled) {
+      bar.style.display = 'none';
+      return;
+    }
+    bar.style.display = 'flex';
+
+    const listBadge = document.getElementById('stream-listener-badge');
+    listBadge.style.display = st.stream_enabled ? 'inline-block' : 'none';
+    listBadge.textContent = `Listeners: ${st.listener_count || 0}`;
+
+    const icBadge = document.getElementById('icecast-status-badge');
+    if (st.icecast_enabled) {
+      icBadge.style.display = 'inline-block';
+      icBadge.textContent = st.icecast_connected ? 'Icecast: Connected' : 'Icecast: Connecting...';
+      icBadge.style.color = st.icecast_connected ? '#81c995' : '#f28b82';
+    } else {
+      icBadge.style.display = 'none';
+    }
+
+    const urlInput = document.getElementById('stream-public-url');
+    if (st.stream_enabled) {
+      urlInput.style.display = 'inline-block';
+      if (!urlInput.value) urlInput.value = st.stream_url || `${window.location.origin}/stream.mp3`;
+    } else {
+      urlInput.style.display = 'none';
+    }
+  } catch (e) {}
+}
+
+function copyStreamURL() {
+  const input = document.getElementById('stream-public-url');
+  if (!input || !input.value) return;
+  navigator.clipboard?.writeText(input.value);
+  input.select();
+}
+
+function toggleMiniStreamPlayer() {
+  const audio = document.getElementById('mini-stream-audio');
+  const btn = document.getElementById('btn-mini-listen');
+  if (!audio || !btn) return;
+
+  if (!audio.paused) {
+    audio.pause();
+    audio.src = '';
+    btn.innerHTML = '&#9654; Listen Live';
+  } else {
+    // Cache-buster query param forces browser to open a fresh live edge stream
+    audio.src = `/stream.mp3?t=${Date.now()}`;
+    audio.play().then(() => {
+      btn.innerHTML = '&#9632; Stop Stream';
+    }).catch(() => {});
+  }
+}
+
 function ensureCueAudioBoost(prefix) {
   const audio = document.getElementById(prefix + '-cue-audio');
   if (!audio) return;
@@ -100,6 +162,7 @@ function testCueSlice(prefix) {
         audio.currentTime = startSec;
       } else {
         audio.pause();
+        audio.src = '';
       }
     }
   };
@@ -324,7 +387,9 @@ async function refreshStatus() {
   const res = await fetch('/api/status');
   const data = await res.json();
   const np = data.now_playing;
-
+    
+  updateStreamStatus()
+  
   isPaused = !!np.is_paused;
   document.getElementById('btn-pause').textContent = isPaused ? 'Resume' : 'Pause';
   document.getElementById('np-paused').style.display = isPaused ? 'inline-block' : 'none';
@@ -1547,8 +1612,9 @@ async function loadSettings() {
 
   const sel = document.getElementById('cfg-device');
   sel.innerHTML = '<option value="">Default OS Output</option>' +
+    '<option value="none">None / Headless (Stream Only)</option>' +
     devs.map(d => `<option value="${d}">${d}</option>`).join('');
-  if (cfg.audio_device && !devs.includes(cfg.audio_device)) {
+  if (cfg.audio_device && cfg.audio_device !== 'none' && !devs.includes(cfg.audio_device)) {
     sel.innerHTML += `<option value="${cfg.audio_device}">${cfg.audio_device} (Offline)</option>`;
   }
   
@@ -1567,9 +1633,22 @@ async function loadSettings() {
   document.getElementById('cfg-trim-db').value = cfg.silence_threshold_db || -50;
   document.getElementById('cfg-crossfade').value = cfg.crossfade_sec ?? 4;
   document.getElementById('cfg-gain-db').value = cfg.output_gain_db ?? 0;
+  document.getElementById('cfg-backend').value = cfg.player_backend || 'ffmpeg';
+
+  // Live Streaming & Icecast / Shoutcast fields
+  document.getElementById('cfg-stream-enabled').checked = !!cfg.stream_enabled;
+  document.getElementById('cfg-stream-bitrate').value = String(cfg.stream_bitrate || 128);
+  document.getElementById('cfg-station-name').value = cfg.stream_name || '';
+  document.getElementById('cfg-station-genre').value = cfg.stream_genre || '';
+  document.getElementById('cfg-icecast-enabled').checked = !!cfg.icecast_enabled;
+  document.getElementById('cfg-icecast-host').value = cfg.icecast_host || '';
+  document.getElementById('cfg-icecast-port').value = cfg.icecast_port || 8000;
+  document.getElementById('cfg-icecast-mount').value = cfg.icecast_mount || '/stream.mp3';
+  document.getElementById('cfg-icecast-user').value = cfg.icecast_user || 'source';
+  document.getElementById('cfg-icecast-pass').value = cfg.icecast_password || '';
+
   await refreshTTSVoices(cfg.tts_voice || '');
   document.getElementById('cfg-dirty-badge').style.display = 'none';
-  document.getElementById('cfg-backend').value = cfg.player_backend || 'ffmpeg';
 }
 
 async function saveSettings() {
@@ -1578,9 +1657,6 @@ async function saveSettings() {
 
   const gainVal = parseFloat(document.getElementById('cfg-gain-db').value);
   cfg.output_gain_db = isNaN(gainVal) ? 0 : Math.max(0, Math.min(24, gainVal));
-  
-  isAutoPlay = !!cfg.auto_play;
-  renderAutoPlayButton();
 
   cfg.audio_device = document.getElementById('cfg-device').value.trim();
   cfg.web_port = parseInt(document.getElementById('cfg-port').value) || 8080;
@@ -1596,6 +1672,22 @@ async function saveSettings() {
   cfg.player_backend = document.getElementById('cfg-backend').value || 'ffmpeg';
   const cfVal = parseFloat(document.getElementById('cfg-crossfade').value);
   cfg.crossfade_sec = isNaN(cfVal) ? 4 : Math.max(0, Math.min(15, cfVal));
+
+  // Live Streaming & Icecast / Shoutcast fields
+  cfg.stream_enabled = document.getElementById('cfg-stream-enabled').checked;
+  cfg.stream_bitrate = parseInt(document.getElementById('cfg-stream-bitrate').value) || 128;
+  cfg.stream_name = document.getElementById('cfg-station-name').value.trim();
+  cfg.stream_genre = document.getElementById('cfg-station-genre').value.trim();
+  cfg.icecast_enabled = document.getElementById('cfg-icecast-enabled').checked;
+  cfg.icecast_host = document.getElementById('cfg-icecast-host').value.trim();
+  cfg.icecast_port = parseInt(document.getElementById('cfg-icecast-port').value) || 8000;
+  cfg.icecast_mount = document.getElementById('cfg-icecast-mount').value.trim() || '/stream.mp3';
+  cfg.icecast_user = document.getElementById('cfg-icecast-user').value.trim() || 'source';
+  cfg.icecast_password = document.getElementById('cfg-icecast-pass').value;
+
+  isAutoPlay = !!cfg.auto_play;
+  renderAutoPlayButton();
+
   await post('/api/config', cfg);
   document.getElementById('cfg-dirty-badge').style.display = 'none';
   alert('Station settings saved to config.json');
@@ -1984,6 +2076,7 @@ function stopCuePreview(prefix) {
     cueLoopStopHandler = null;
   }
   audio.pause();
+  audio.src = '';
   audio.removeAttribute('src');
   audio.load();
 }

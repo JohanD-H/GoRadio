@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+    "math"
 	"os"
+    "os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -105,12 +107,56 @@ func (p *PlayerEngine) Skip() {
 }
 
 func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) {
+	if len(items) == 0 {
+		return
+	}
 	appCfg := loadConfig("config.json")
 	thresh := appCfg.SilenceThresholdDB
 	if thresh >= 0 {
 		thresh = -50
 	}
 
+	if appCfg.PlayerBackend != "mpv" {
+		var args []string
+		args = append(args, "-v", "quiet")
+		var filterParts []string
+		var concatInputs strings.Builder
+
+		for i, item := range items {
+			args = append(args, "-i", item.FilePath)
+			f := fmt.Sprintf("[%d:a]aresample=44100,aformat=channel_layouts=stereo", i)
+			if appCfg.TrimStartSilence {
+				f += fmt.Sprintf(",silenceremove=start_periods=1:start_duration=0.05:start_threshold=%ddB", thresh)
+			}
+			f += fmt.Sprintf("[a%d]", i)
+			filterParts = append(filterParts, f)
+			fmt.Fprintf(&concatInputs, "[a%d]", i)
+		}
+
+		concatStep := fmt.Sprintf("%sconcat=n=%d:v=0:a=1", concatInputs.String(), len(items))
+		if appCfg.OutputGainDB > 0 {
+			gainLin := math.Pow(10, appCfg.OutputGainDB/20.0)
+			concatStep += fmt.Sprintf(",volume=%.4f:eval=once,alimiter=limit=0.95", gainLin)
+		}
+		concatStep += "[outa]"
+		filterParts = append(filterParts, concatStep)
+
+		args = append(args,
+			"-filter_complex", strings.Join(filterParts, ";"),
+			"-map", "[outa]",
+			"-f", "s16le", "-ar", "44100", "-ac", "2", "pipe:1",
+		)
+
+		cmd := exec.Command("ffmpeg", args...)
+		stdout, err := cmd.StdoutPipe()
+		if err == nil && cmd.Start() == nil {
+			_ = playPCMStreamBus(stdout, deviceName, func() int { return vol }, func() bool { return false }, 1)
+			_ = cmd.Wait()
+			return
+		}
+	}
+
+	// MPV fallback
 	b := newAudioBackend(appCfg.PlayerBackend)
 	for _, item := range items {
 		silenceAF := ""

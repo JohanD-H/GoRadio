@@ -18,11 +18,17 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Configurable separation timers (`Minutes`, `Hours`, `Days`, `Weeks`) for **Artist** (including optional multi-artist tag splitting), **Song Title** (prevents covers/remixes from clustering), and **Exact Track (Artist + Title)**.
   - Multi-tier fallback ladder prevents dead air even if strict separation timers block every candidate.
 - **Audio Playback, Crossfading & Silence Trimming (`ffmpeg` or `mpv`):**
-  - Choose between the built-in **FFmpeg PCM** engine or **MPV (IPC)** backend, routing audio to any OS sound card or Virtual Audio Cable.
+  - Choose between the built-in **FFmpeg PCM** engine or **MPV (IPC)** backend, routing audio to any OS sound card, Virtual Audio Cable, or **None / Headless (Stream Only)** mode for server deployments (live streaming requires the **FFmpeg** engine).
   - Configurable **Crossfading** (`0–15s`) for smooth, gap-free transitions between music tracks while automatically bypassing short jingles, spoken announcements, news, and weather bulletins.
   - Live volume control (`0–100%`) persisted across restarts, seamless mid-track Pause/Resume, and visual end-of-track countdown warnings.
   - Optional real-time **Start Silence** and **End Silence** trimming (`silenceremove`) with adjustable dB threshold.
 - **Output Gain Boost (`0–24 dB`) with Peak Limiter:** Applies real-time dB amplification (`volume` + `alimiter` at `0.98`) across music tracks, DJ voiceovers, time announcements, and cartwall pads—ideal for driving low-output USB DACs or FM transmitters without digital clipping.
+- **Built-In Live MP3 Broadcaster & Icecast / Shoutcast Source (`streamer.go`):**
+  - **Direct HTTP Stream (`/stream.mp3`):** Streams live 44.1 kHz stereo MP3 audio (`64–320 kbps`) straight from GoRadio's web port with lowercase `icy-metaint` in-stream metadata so VLC, Sonos, Winamp, browsers, and mobile radio apps display live `Artist - Title` updates without needing an external relay server.
+  - **External Icecast & Shoutcast Source Client:** Pushes encoded audio directly to external Icecast 2.4+ or Shoutcast v2 servers via HTTP `PUT` with automatic reconnection and live `/admin/metadata` track updates.
+  - **Dual-Bus Real-Time PCM Mixer:** Blends main program audio, crossfades, `SayTime` overlays, DJ voiceovers, and cartwall pads in lockstep into a single shared FFmpeg `libmp3lame` encoder pass.
+  - **Live Broadcast Monitor Bar:** Displays real-time HTTP listener counts, external Icecast connection status, a one-click stream URL copy button, and an inline live monitor player on the **Live & Priority Queue** tab.
+  - **Headless / No-Sound-Card Mode (`none`):** Select **None / Headless (Stream Only)** in **Settings** (or run on a Linux VPS, Docker container, or headless Raspberry Pi with no ALSA/PulseAudio hardware) to pace audio in real time straight to `/stream.mp3` and Icecast.
 - **Live Streaming Media URLs & Microphone / Line-In Inputs:**
   - **Streaming Media URLs (`http://` / `https://`):** Add Icecast, Shoutcast, or HLS relays directly into any Category (including creating new categories inline) or trigger them from Scheduled Events and Cartwall pads with automatic HTTP reconnection, `-clean` protection, and configurable max-duration cutoffs across both FFmpeg and MPV.
   - **Microphone & Line-In Capture (`linein://`):** Select OS capture devices (DirectShow on Windows, PulseAudio/PipeWire on Linux, AVFoundation on macOS) in Categories, Events, or Cartwall with low-latency capture and timed return to rotation.
@@ -101,7 +107,7 @@ Open your browser to **`http://localhost:8080`** (or the port configured in `con
 
 GoRadio automatically generates its configuration files on first launch (see `config.example.json` and `announcements.example.json` for reference), and all settings can also be edited directly from the **Settings** tab in the Web UI:
 
-- **`config.json`**: Stores database path, audio engine (`ffmpeg` or `mpv`), audio output device, crossfade duration, web port, auto-play behavior, multi-artist repeat splitting, master volume, output gain boost (`output_gain_db`), `SayTime` folder path, TTS executable/arguments/voice, and silence trimming thresholds.
+- **`config.json`**: Stores database path, audio engine (`ffmpeg` or `mpv`), audio output device (`""` for OS default, `"none"` for headless stream-only), crossfade duration, web port, auto-play behavior, multi-artist repeat splitting, master volume, output gain boost (`output_gain_db`), `SayTime` folder path, TTS executable/arguments/voice, silence trimming thresholds, and live streaming / Icecast settings (`stream_enabled`, `stream_bitrate`, `stream_name`, `stream_genre`, `icecast_enabled`, `icecast_host`, `icecast_port`, `icecast_mount`, `icecast_user`, `icecast_password`).
 - **`cartwall.json`**: Stores named multi-page Cartwall configurations, pad labels, custom colors, action types/parameters, and audio loop settings.
 - **`announcements.json`**: Stores DJ voice announcement templates, `Pre`/`Post` frequencies, category filters, and ducking volume.
 
@@ -176,6 +182,17 @@ To prevent network delays or TTS rendering from stalling playback at the top of 
 | **`:45`** | Every Hour | `GetWeather-NOAA.example.ps1 -Mode prepare` *(or Open-Meteo)* | Fetches current conditions/forecast and renders `goradio_weather_ready.wav` |
 | **`:00`** | Odd Hours | `Invoke-TopOfTheHour.example.ps1 -IncludeNews` | Queues `Jingle` → `News` → `Jingle` → `Weather` → `Jingle` (skips if >15 min remain on current track; plays offline fallback if stale) |
 | **`:00`** | Even Hours | `Invoke-TopOfTheHour.example.ps1` | Queues `Jingle` → `Weather` → `Jingle` |
+
+---
+
+## Live Streaming & Icecast / Shoutcast
+
+GoRadio can broadcast directly to listeners on your local network or internet while simultaneously pushing your feed to an external Icecast or Shoutcast server:
+
+1. Open the **Settings** tab in the Web UI and ensure **Audio Engine** is set to **FFmpeg (Built-in PCM - Recommended)**.
+2. Under **Live Streaming & Icecast / Shoutcast Output**, check **Enable Live Streaming**, choose your MP3 bitrate (`128 kbps` default), enter your **Station Name** and **Genre**, and click **Save Streaming Settings**.
+3. Open **`http://<goradio-ip>:8080/stream.mp3`** in VLC, a web browser, or any internet radio player (or click **Listen Live** on the **Live & Priority Queue** tab).
+4. *(Optional)* Check **Push to External Icecast / Shoutcast Server**, enter your server host (e.g., `127.0.0.1`), port (`8000`), mountpoint (`/stream.mp3`), source user (`source`), and source password, then click **Save Streaming Settings**.
 
 ---
 

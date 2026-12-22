@@ -57,6 +57,17 @@
         <span id="vol-label" style="width:36px;">100%</span>
       </span>
     </div>
+    
+    <!-- Live Stream Status, URL Copy & Mini Monitor Player -->
+    <div id="stream-bar" style="margin-top:12px; padding-top:10px; border-top:1px solid #2d323b; display:none; flex-wrap:wrap; gap:10px; align-items:center;">
+      <span id="stream-listener-badge" class="badge" style="color:#8ab4f8;">Listeners: 0</span>
+      <span id="icecast-status-badge" class="badge" style="display:none;">Icecast: Offline</span>
+      <input id="stream-public-url" type="text" readonly style="width:240px; font-size:0.84rem; padding:4px 8px;" title="Direct MP3 Stream URL">
+      <button type="button" onclick="copyStreamURL()">Copy URL</button>
+      <button id="btn-mini-listen" type="button" onclick="toggleMiniStreamPlayer()">&#9654; Listen Live</button>
+      <audio id="mini-stream-audio" preload="none" style="display:none;"></audio>
+    </div>
+
   </div>
 
   <div class="card">
@@ -637,6 +648,55 @@
       <button type="button" onclick="openBrowser('cfg-tts-bin', false)">Browse...</button>
       <button type="button" onclick="applyBalconPreset()" title="Fill standard Balabolka CLI arguments">Use Balabolka Preset</button>
     </div>
+    
+    <div class="card" onchange="markSettingsDirty()">
+      <h2>Live Streaming &amp; Icecast / Shoutcast Output</h2>
+      <p style="font-size:0.86rem; color:#b0b3b8; margin-top:0;">
+        Encodes audio via FFmpeg (requires Audio Engine set to <strong>FFmpeg</strong>). Built-in stream URL: <code>/stream.mp3</code>
+      </p>
+      <div class="row-form">
+        <label><input id="cfg-stream-enabled" type="checkbox"> Enable Live Streaming</label>
+        <label>MP3 Bitrate:
+          <select id="cfg-stream-bitrate">
+            <option value="64">64 kbps</option>
+            <option value="96">96 kbps</option>
+            <option value="128" selected>128 kbps</option>
+            <option value="192">192 kbps</option>
+            <option value="256">256 kbps</option>
+            <option value="320">320 kbps</option>
+          </select>
+        </label>
+        <label>Station Name:
+          <input id="cfg-station-name" type="text" style="width:190px;" placeholder="GoRadio Live">
+        </label>
+        <label>Genre:
+          <input id="cfg-station-genre" type="text" style="width:130px;" placeholder="Variety">
+        </label>
+      </div>
+
+      <div class="row-form" style="margin-top:8px; padding-top:8px; border-top:1px solid #2d323b;">
+        <label><input id="cfg-icecast-enabled" type="checkbox"> Push to External Icecast / Shoutcast Server</label>
+      </div>
+      <div class="row-form">
+        <label>Server Host:
+          <input id="cfg-icecast-host" type="text" style="width:170px;" placeholder="127.0.0.1">
+        </label>
+        <label>Port:
+          <input id="cfg-icecast-port" type="number" min="1" max="65535" value="8000" style="width:80px;">
+        </label>
+        <label>Mountpoint:
+          <input id="cfg-icecast-mount" type="text" style="width:130px;" placeholder="/stream.mp3">
+        </label>
+        <label>Source User:
+          <input id="cfg-icecast-user" type="text" style="width:100px;" placeholder="source">
+        </label>
+        <label>Password:
+          <input id="cfg-icecast-pass" type="password" style="width:130px;" placeholder="hackme">
+        </label>
+      </div>
+      <button class="primary" onclick="saveSettings()">Save Streaming Settings</button>
+    </div>
+
     <div class="row-form">
       <label>TTS Voice:</label>
       <select id="cfg-tts-voice" style="min-width:220px;"><option value="">OS Default Voice</option></select>

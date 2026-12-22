@@ -76,3 +76,5 @@ foreach ($t in $targets) {
 
 Write-Host "`nBuild complete! Output in ./dist (Version: $Version):" -ForegroundColor Green
 Get-ChildItem "dist" | Format-Table Name, @{Name="Size (MB)"; Expression={[math]::Round($_.Length / 1MB, 2)}} -AutoSize
+
+Remove-Item Env:\CGO_ENABLED, Env:\GOOS, Env:\GOARCH -ErrorAction SilentlyContinue
