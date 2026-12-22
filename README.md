@@ -1,34 +1,37 @@
 # GoRadio Automation
 
-A lightweight, cross-platform radio broadcast automation system written in Go—inspired by RadioDJ. GoRadio compiles into a single standalone executable with an embedded web interface, SQLite database, flexible rotation engine, scheduled events, time announcements, and text-to-speech (TTS) DJ voiceovers.
+A lightweight, cross-platform radio broadcast automation system written in Go—inspired by RadioDJ. GoRadio compiles into a single standalone executable with an embedded web interface, SQLite database, flexible rotation engine, scheduled events, time announcements, text-to-speech (TTS) DJ voiceovers, a 10-band graphic equalizer, and a built-in MP3/Icecast streaming server.
 
 ---
 
 ## Features
 
-- **Single-Binary Architecture:** Uses Go's `//go:embed` to bundle the entire 8-tab Web UI inside the executable and `modernc.org/sqlite` (pure Go, no CGO required) for zero-dependency deployment on Windows, Linux, and macOS.
+- **Single-Binary Architecture:** Uses Go's `//go:embed` to bundle the entire 9-tab Web UI inside the executable and `modernc.org/sqlite` (pure Go, no CGO required) for zero-dependency deployment on Windows, Linux, and macOS.
 - **Live Broadcast Console & Universal Multi-Page Cartwall:**
   - Sticky top navigation bar with a high-visibility studio countdown timer, live volume slider, and priority queue view.
+  - **Live Broadcast Monitor Bar:** Displays real-time HTTP listener counts, external Icecast connection status, a one-click stream URL copy button, and an inline live monitor player directly on the **Live & Priority Queue** tab.
   - **Live Auto-Play Toggle & Manual Queue Mode:** Switch between continuous rotation playback (**Auto-Play: ON**) and **Manual Queue Mode** (**Auto-Play: OFF**) directly from the Live console. When turned off, the current track finishes cleanly, any manually queued tracks play through, and GoRadio pauses automatic rotation with a clear `MANUAL QUEUE` indicator.
   - **Multi-Page Universal Cartwall (`cartwall.json`):** Create, rename, and switch between multiple named 24-pad cartwalls (e.g., per DJ or show) with custom pad colors, audio looping (`play_audio` instant overlay/bed), instant solo interruption (`play_audio_solo`), priority queuing (`queue_audio`), live streams (`play_stream`), microphone/line-in inputs (`play_linein`), or one-click triggers for saved events, external scripts, rotations, categories, time announcements, volume/output gain presets, and track skips.
   - **Cue-In / Cue-Out Markers & Audio Previewer:** Set precision `Start (s)` and `End (s)` cue points on audio files in Cartwall pads and Scheduled Events (with optional looping) using the built-in browser `<audio>` cue previewer featuring `0.5x`/`0.75x`/`1.0x` pitch-preserved speed control and up to `300%` Web Audio gain boost.
   - **Live Console Logs Tab:** Mirrors `stdout` and `stderr` in real time inside the browser with color-coded highlighting, auto-scroll, selection-safe copying, and `.txt` log download.
+- **Built-In Live MP3 Broadcaster & Icecast / Shoutcast Source:**
+  - **Direct HTTP Stream (`/stream.mp3`):** Streams live 44.1 kHz stereo MP3 audio (`64–320 kbps`) straight from GoRadio's web port with lowercase `icy-metaint` in-stream metadata so VLC, Sonos, Winamp, browsers, and mobile radio apps display live `Artist - Title` updates without needing an external relay server.
+  - **External Icecast & Shoutcast Source Client:** Pushes encoded audio directly to external Icecast 2.4+ or Shoutcast v2 servers via HTTP `PUT` with automatic reconnection and live `/admin/metadata` track updates.
+  - **Lockstep Real-Time PCM Mixer:** Blends main program audio, crossfades, `SayTime` overlays, DJ voiceovers, and cartwall pads in lockstep into a single shared FFmpeg `libmp3lame` encoder pass.
+  - **Headless / No-Sound-Card Mode (`none`):** Select **None / Headless (Stream Only)** in **Settings** (or run on a Linux VPS, Docker container, or headless Raspberry Pi with no ALSA/PulseAudio hardware) to pace audio at exact 1x real-time speed straight to `/stream.mp3` and Icecast.
+- **10-Band ISO Graphic Equalizer (`Equalizer` Tab):**
+  - Dedicated studio fader console covering `31 Hz` through `16 kHz` (`-12 dB` to `+12 dB`) with instant presets (**Flat**, **FM Broadcast Punch**, **Vocal / Talk Clarity**, **Bass Boost**, **Bright / Air**).
+  - Works across both **FFmpeg** (shaping both local output and `/stream.mp3` / Icecast broadcasts on the next track/crossfade) and **MPV** (applying live mid-song over IPC), with automatic `alimiter` protection whenever any band is boosted above `0 dB`.
 - **Intelligent Rotation & Separation Engine:**
   - Supports `Least Recently Played`, `Least Played`, `Random`, and **Custom SQL** selection rules.
   - Configurable separation timers (`Minutes`, `Hours`, `Days`, `Weeks`) for **Artist** (including optional multi-artist tag splitting), **Song Title** (prevents covers/remixes from clustering), and **Exact Track (Artist + Title)**.
   - Multi-tier fallback ladder prevents dead air even if strict separation timers block every candidate.
 - **Audio Playback, Crossfading & Silence Trimming (`ffmpeg` or `mpv`):**
-  - Choose between the built-in **FFmpeg PCM** engine or **MPV (IPC)** backend, routing audio to any OS sound card, Virtual Audio Cable, or **None / Headless (Stream Only)** mode for server deployments (live streaming requires the **FFmpeg** engine).
+  - Choose between the built-in **FFmpeg PCM** engine or **MPV (IPC)** backend, routing audio to any OS sound card, Virtual Audio Cable, or **None / Headless (Stream Only)** mode (live streaming requires the **FFmpeg** engine).
   - Configurable **Crossfading** (`0–15s`) for smooth, gap-free transitions between music tracks while automatically bypassing short jingles, spoken announcements, news, and weather bulletins.
   - Live volume control (`0–100%`) persisted across restarts, seamless mid-track Pause/Resume, and visual end-of-track countdown warnings.
   - Optional real-time **Start Silence** and **End Silence** trimming (`silenceremove`) with adjustable dB threshold.
 - **Output Gain Boost (`0–24 dB`) with Peak Limiter:** Applies real-time dB amplification (`volume` + `alimiter` at `0.98`) across music tracks, DJ voiceovers, time announcements, and cartwall pads—ideal for driving low-output USB DACs or FM transmitters without digital clipping.
-- **Built-In Live MP3 Broadcaster & Icecast / Shoutcast Source (`streamer.go`):**
-  - **Direct HTTP Stream (`/stream.mp3`):** Streams live 44.1 kHz stereo MP3 audio (`64–320 kbps`) straight from GoRadio's web port with lowercase `icy-metaint` in-stream metadata so VLC, Sonos, Winamp, browsers, and mobile radio apps display live `Artist - Title` updates without needing an external relay server.
-  - **External Icecast & Shoutcast Source Client:** Pushes encoded audio directly to external Icecast 2.4+ or Shoutcast v2 servers via HTTP `PUT` with automatic reconnection and live `/admin/metadata` track updates.
-  - **Dual-Bus Real-Time PCM Mixer:** Blends main program audio, crossfades, `SayTime` overlays, DJ voiceovers, and cartwall pads in lockstep into a single shared FFmpeg `libmp3lame` encoder pass.
-  - **Live Broadcast Monitor Bar:** Displays real-time HTTP listener counts, external Icecast connection status, a one-click stream URL copy button, and an inline live monitor player on the **Live & Priority Queue** tab.
-  - **Headless / No-Sound-Card Mode (`none`):** Select **None / Headless (Stream Only)** in **Settings** (or run on a Linux VPS, Docker container, or headless Raspberry Pi with no ALSA/PulseAudio hardware) to pace audio in real time straight to `/stream.mp3` and Icecast.
 - **Live Streaming Media URLs & Microphone / Line-In Inputs:**
   - **Streaming Media URLs (`http://` / `https://`):** Add Icecast, Shoutcast, or HLS relays directly into any Category (including creating new categories inline) or trigger them from Scheduled Events and Cartwall pads with automatic HTTP reconnection, `-clean` protection, and configurable max-duration cutoffs across both FFmpeg and MPV.
   - **Microphone & Line-In Capture (`linein://`):** Select OS capture devices (DirectShow on Windows, PulseAudio/PipeWire on Linux, AVFoundation on macOS) in Categories, Events, or Cartwall with low-latency capture and timed return to rotation.
@@ -44,14 +47,14 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Filter **Recently Played** logs by date range (**All Time**, **Today**, **Last 7 Days**, **Last 30 Days**, or custom **From / To** dates), category, and row limit (`25` to `5,000` entries), and filter **Most Played Tracks** by category and limit (`25` to `500`).
   - One-click **Export .csv** downloads filtered play logs or top-track reports with the selected category and date range automatically embedded in the filename (ideal for music licensing and ASCAP/BMI reporting).
 - **Portable Backup & Transfer:**
-  - One-click JSON export/import in the Web UI transfers all Station Settings, DJ Announcements, Categories, Rotations, Scheduled Events, and Cartwalls cleanly across machines or operating systems.
+  - One-click JSON export/import in the Web UI transfers all Station Settings, Equalizer curves, DJ Announcements, Categories, Rotations, Scheduled Events, and Cartwalls cleanly across machines or operating systems.
 
 ---
 
 ## Prerequisites
 
 - **Go 1.21+** (only required to build from source)
-- **FFmpeg / FFprobe (`ffmpeg` & `ffprobe`)** installed and available on your system `PATH` (used for track duration probing, audio decoding, silence trimming, and TTS overlay mixing)
+- **FFmpeg / FFprobe (`ffmpeg` & `ffprobe`)** installed and available on your system `PATH` (used for track duration probing, audio decoding, silence trimming, EQ filtering, TTS overlay mixing, and MP3 stream encoding)
 - **MPV (`mpv`)** *(Optional)* — can be installed and selected in **Settings** as an alternative live-IPC audio playback backend
 - **Windows Audio Note:** Windows defaults to automatically lowering application volume when multiple audio or speech streams play simultaneously. To prevent Windows Volume Mixer from ducking `goradio.exe` or `mpv.exe` during DJ voiceovers or announcements, open **`mmsys.cpl`** (`Win + R` -> `mmsys.cpl`), go to the **Communications** tab, select **Do nothing**, and click **Apply**.
 
@@ -90,6 +93,18 @@ Open your browser to **`http://localhost:8080`** (or the port configured in `con
 
 ---
 
+## Live Streaming & Icecast / Shoutcast
+
+GoRadio can broadcast directly to listeners on your local network or internet while simultaneously pushing your feed to an external Icecast or Shoutcast server:
+
+1. Open the **Settings** tab in the Web UI and ensure **Audio Engine** is set to **FFmpeg (Built-in PCM - Recommended)**.
+2. Under **Live Streaming & Icecast / Shoutcast Output**, check **Enable Live Streaming**, choose your MP3 bitrate (`128 kbps` default), enter your **Station Name** and **Genre**, and click **Save Streaming Settings**.
+3. Open **`http://<goradio-ip>:8080/stream.mp3`** in VLC, a web browser, or any internet radio player (or click **Listen Live** on the **Live & Priority Queue** tab).
+4. *(Optional)* Check **Push to External Icecast / Shoutcast Server**, enter your server host (e.g., `127.0.0.1`), port (`8000`), mountpoint (`/stream.mp3`), source user (`source`), and source password, then click **Save Streaming Settings**.
+5. *(Optional)* For headless Linux servers, Docker containers, or Raspberry Pis with no physical audio hardware, set **Audio Device** to **None / Headless (Stream Only)** in **Settings**, save, and click **Restart Server**.
+
+---
+
 ## Command-Line Flags
 
 | Flag | Description |
@@ -105,9 +120,9 @@ Open your browser to **`http://localhost:8080`** (or the port configured in `con
 
 ## Configuration Files
 
-GoRadio automatically generates its configuration files on first launch (see `config.example.json` and `announcements.example.json` for reference), and all settings can also be edited directly from the **Settings** tab in the Web UI:
+GoRadio automatically generates its configuration files on first launch (see `config.example.json` and `announcements.example.json` for reference), and all settings can also be edited directly from the **Settings** and **Equalizer** tabs in the Web UI:
 
-- **`config.json`**: Stores database path, audio engine (`ffmpeg` or `mpv`), audio output device (`""` for OS default, `"none"` for headless stream-only), crossfade duration, web port, auto-play behavior, multi-artist repeat splitting, master volume, output gain boost (`output_gain_db`), `SayTime` folder path, TTS executable/arguments/voice, silence trimming thresholds, and live streaming / Icecast settings (`stream_enabled`, `stream_bitrate`, `stream_name`, `stream_genre`, `icecast_enabled`, `icecast_host`, `icecast_port`, `icecast_mount`, `icecast_user`, `icecast_password`).
+- **`config.json`**: Stores database path, audio engine (`ffmpeg` or `mpv`), audio output device (`""` for OS default, `"none"` for headless stream-only), crossfade duration, web port, auto-play behavior, multi-artist repeat splitting, master volume, output gain boost (`output_gain_db`), 10-band equalizer state (`eq_enabled`, `eq_bands`), `SayTime` folder path, TTS executable/arguments/voice, silence trimming thresholds, and live streaming / Icecast settings (`stream_enabled`, `stream_bitrate`, `stream_name`, `stream_genre`, `icecast_enabled`, `icecast_host`, `icecast_port`, `icecast_mount`, `icecast_user`, `icecast_password`).
 - **`cartwall.json`**: Stores named multi-page Cartwall configurations, pad labels, custom colors, action types/parameters, and audio loop settings.
 - **`announcements.json`**: Stores DJ voice announcement templates, `Pre`/`Post` frequencies, category filters, and ducking volume.
 
@@ -125,7 +140,7 @@ GoRadio automatically generates its configuration files on first launch (see `co
 To back up your setup or migrate to another machine (including cross-OS moves such as Windows to Linux/Raspberry Pi):
 
 1. Open the **Settings** tab and scroll to **Backup & Transfer Settings**.
-2. Click **Export All Settings (.json)** to download a portable `goradio-backup.json` bundle containing your `config.json`, `announcements.json`, Categories, Rotations (including Custom SQL rules), and Scheduled Events.
+2. Click **Export All Settings (.json)** to download a portable `goradio-backup.json` bundle containing your `config.json` (including EQ curves and streaming settings), `announcements.json`, Categories, Rotations (including Custom SQL rules), Scheduled Events, and Cartwalls.
 3. On the destination machine, scan your music folders into the local `radio.db`, open **Settings**, and click **Import Settings (.json)**. Category IDs are mapped automatically by name so all rotation steps and events link cleanly to the destination library.
 
 ---
@@ -185,17 +200,6 @@ To prevent network delays or TTS rendering from stalling playback at the top of 
 
 ---
 
-## Live Streaming & Icecast / Shoutcast
-
-GoRadio can broadcast directly to listeners on your local network or internet while simultaneously pushing your feed to an external Icecast or Shoutcast server:
-
-1. Open the **Settings** tab in the Web UI and ensure **Audio Engine** is set to **FFmpeg (Built-in PCM - Recommended)**.
-2. Under **Live Streaming & Icecast / Shoutcast Output**, check **Enable Live Streaming**, choose your MP3 bitrate (`128 kbps` default), enter your **Station Name** and **Genre**, and click **Save Streaming Settings**.
-3. Open **`http://<goradio-ip>:8080/stream.mp3`** in VLC, a web browser, or any internet radio player (or click **Listen Live** on the **Live & Priority Queue** tab).
-4. *(Optional)* Check **Push to External Icecast / Shoutcast Server**, enter your server host (e.g., `127.0.0.1`), port (`8000`), mountpoint (`/stream.mp3`), source user (`source`), and source password, then click **Save Streaming Settings**.
-
----
-
 ## Building from Source
 
 GoRadio is written in pure Go and can be cross-compiled for Windows, Linux, and macOS from any platform without external C dependencies (`CGO_ENABLED=0`). All commands below include `-ldflags="-s -w"` to strip debug symbols and minimize binary size—ideal for space-constrained devices like the Raspberry Pi.
@@ -228,7 +232,7 @@ Using PowerShell subshells (`& { ... }`) ensures environment variables do not pe
 > chmod +x goradio-macos-*
 > xattr -d com.apple.quarantine goradio-macos-*
 > ```
-> **For the very oldest ARMv6 Raspberry Pi models:** For the very oldest ARMv6 Raspberry Pi models—such as the original Raspberry Pi 1 or original Pi Zero—swap GOARM="7" for GOARM="6"
+> **For the very oldest ARMv6 Raspberry Pi models:** Such as the original Raspberry Pi 1 or original Pi Zero, swap `GOARM="7"` for `GOARM="6"`.
 
 ---
 
@@ -251,46 +255,41 @@ Because Windows isolates Session 0 services from desktop sound cards and certain
 
 If using a virtual audio driver (like VB-Cable) that works in Session 0:
 
-```powershell
-nssm install GoRadio "C:\Path\To\GoRadio\goradio.exe" "-play"
-nssm set GoRadio AppDirectory "C:\Path\To\GoRadio"
-nssm start GoRadio
-```
+    nssm install GoRadio "C:\Path\To\GoRadio\goradio.exe" "-play"
+    nssm set GoRadio AppDirectory "C:\Path\To\GoRadio"
+    nssm start GoRadio
 
 ### Linux (`systemd`)
 
 Create `/etc/systemd/system/goradio.service` (replace `youruser` and `/opt/goradio` with your actual user and directory):
 
-```ini
-[Unit]
-Description=GoRadio Broadcast Automation
-After=network.target sound.target
+    [Unit]
+    Description=GoRadio Broadcast Automation
+    After=network.target sound.target
 
-[Service]
-Type=simple
-User=youruser
-WorkingDirectory=/opt/goradio
-ExecStart=/opt/goradio/goradio -play
-Restart=always
-RestartSec=3
-KillSignal=SIGINT
+    [Service]
+    Type=simple
+    User=youruser
+    WorkingDirectory=/opt/goradio
+    ExecStart=/opt/goradio/goradio -play
+    Restart=always
+    RestartSec=3
+    KillSignal=SIGINT
 
-[Install]
-WantedBy=multi-user.target
-```
+    [Install]
+    WantedBy=multi-user.target
 
 Enable and start the service:
 
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now goradio
-```
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now goradio
 
 *(Using `KillSignal=SIGINT` ensures `sudo systemctl stop goradio` triggers GoRadio's graceful shutdown handler to stop active audio playback and checkpoint SQLite cleanly.)*
 
 ---
 
-## Graceful Shutdown
+## Restart & Graceful Shutdown
 
-- **Terminal:** Press `Ctrl+C` to immediately stop active audio playback, checkpoint SQLite WAL journals, and exit cleanly.
-- **Web UI:** Click **Shutdown Server** in the **Settings** tab.
+- **Web UI Restart:** Click **Restart Server** in the top-right corner of the **Settings** tab (highlighted automatically whenever **Audio Device** or **Web Port** changes) to cleanly close the database, release the port, and relaunch GoRadio.
+- **Terminal Shutdown:** Press `Ctrl+C` to immediately stop active audio playback, checkpoint SQLite WAL journals, and exit cleanly.
+- **Web UI Shutdown:** Click **Shutdown Server** in the top-right corner of the **Settings** tab.

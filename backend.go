@@ -215,6 +215,21 @@ func (m *MPVBackend) Stop() {
 	}
 }
 
+func (m *MPVBackend) UpdateEQ(silenceAF string, outputGainDB float64) {
+	m.mu.Lock()
+	ipc := m.ipcPath
+	m.mu.Unlock()
+	if ipc == "" {
+		return
+	}
+	af := appendOutputGain(silenceAF, outputGainDB)
+	if af == "" {
+		_ = sendMPVCommand(ipc, `{"command":["set_property","af",""]}`)
+	} else {
+		_ = sendMPVCommand(ipc, fmt.Sprintf(`{"command":["set_property","af","lavfi=[%s]"]}`, af))
+	}
+}
+
 func (m *MPVBackend) Play(filePath string, offsetSec float64, endSec float64, silenceAF string, outputGainDB float64, overlayWav string, wavDur float64, duckTarget int, deviceName string, getVol func() int) error {
 	ipcPath := defaultMPVIPCPath()
 

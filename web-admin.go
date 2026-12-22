@@ -498,6 +498,11 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 			if json.NewDecoder(r.Body).Decode(&cfg) == nil {
 				saveConfig("config.json", cfg)
                 globalStreamer.StartOrReload(cfg)
+                engine.mu.Lock()
+                if mpvB, ok := engine.backend.(*MPVBackend); ok {
+	               mpvB.UpdateEQ("", cfg.OutputGainDB)
+                }
+                engine.mu.Unlock()
 			}
 			w.WriteHeader(http.StatusOK)
 			return
@@ -957,6 +962,14 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 		bundle.Config.DBPath = curCfg.DBPath
 		saveConfig("config.json", bundle.Config)
 		saveAnnouncements("announcements.json", bundle.Announcements)
+
+		// Reload live streamer and MPV EQ so imported settings take effect immediately
+		globalStreamer.StartOrReload(bundle.Config)
+		engine.mu.Lock()
+		if mpvB, ok := engine.backend.(*MPVBackend); ok {
+			mpvB.UpdateEQ("", bundle.Config.OutputGainDB)
+		}
+		engine.mu.Unlock()
 
 		// 2. Ensure all categories exist and build Name -> Local ID map
 		catMap := make(map[string]int)

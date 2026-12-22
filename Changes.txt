@@ -46,9 +46,9 @@ Play a streaming media URL, category, event, cardwall
 Play from microphone/line-in, category, event, cartwall
 Queue points (Start and End) on playing audio file events/cartwall
 IceCast/ShoutCast - Push to external server & build-in
+10 Band equalizer
 
 To implement:
-Equalizer
 
 
 

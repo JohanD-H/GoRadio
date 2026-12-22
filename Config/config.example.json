@@ -11,10 +11,10 @@
   "tts_args": "-n \"%voice%\" -t \"%text%\" -w \"%out%\"",
   "trim_start_silence": false,
   "trim_end_silence": false,
-  "silence_threshold_db": -50
+  "silence_threshold_db": -50,
   "player_backend": "ffmpeg",
   "crossfade_sec": 4,
-  "output_gain_db": 0
+  "output_gain_db": 0,
   "stream_enabled": false,
   "stream_bitrate": 128,
   "stream_name": "GoRadio Live",
@@ -24,5 +24,7 @@
   "icecast_port": 8000,
   "icecast_mount": "/stream.mp3",
   "icecast_user": "source",
-  "icecast_password": ""
+  "icecast_password": "",
+  "eq_enabled": false,
+  "eq_bands": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 }

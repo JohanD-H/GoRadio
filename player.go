@@ -77,8 +77,53 @@ func appendFadeFilter(baseAF string, fadeInSec float64) string {
 	return baseAF + "," + fade
 }
 
+var eqFrequencies = []int{31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000}
+
+func buildEQFilter(cfg AppConfig) (string, bool) {
+	if !cfg.EQEnabled || len(cfg.EQBands) == 0 {
+		return "", false
+	}
+	var parts []string
+	hasBoost := false
+	for i, freq := range eqFrequencies {
+		if i >= len(cfg.EQBands) {
+			break
+		}
+		g := cfg.EQBands[i]
+		if g == 0 {
+			continue
+		}
+		if g > 12 {
+			g = 12
+		} else if g < -12 {
+			g = -12
+		}
+		if g > 0 {
+			hasBoost = true
+		}
+		parts = append(parts, fmt.Sprintf("equalizer=f=%d:t=q:w=1.41:g=%.1f", freq, g))
+	}
+	return strings.Join(parts, ","), hasBoost
+}
+
 func appendOutputGain(baseAF string, gainDB float64) string {
+	eqFilter, hasBoost := buildEQFilter(loadConfig("config.json"))
+	if eqFilter != "" {
+		if baseAF == "" {
+			baseAF = eqFilter
+		} else {
+			baseAF = baseAF + "," + eqFilter
+		}
+	}
+
 	if gainDB <= 0 {
+		if hasBoost {
+			limiter := "alimiter=limit=0.98:attack=2:release=40"
+			if baseAF == "" {
+				return limiter
+			}
+			return baseAF + "," + limiter
+		}
 		return baseAF
 	}
 	if gainDB > 24 {

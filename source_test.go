@@ -411,3 +411,73 @@ func TestPlayVoiceStreamLockstepMix(t *testing.T) {
 		t.Fatalf("PlayVoiceStream did not return after voice reader reached EOF")
 	}
 }
+
+func TestBuildEQFilterAndClamping(t *testing.T) {
+	// Disabled EQ should return empty filter even with non-zero bands
+	disabledCfg := AppConfig{
+		EQEnabled: false,
+		EQBands:   []float64{6.0, 0, -3.0},
+	}
+	if af, boost := buildEQFilter(disabledCfg); af != "" || boost {
+		t.Fatalf("expected empty filter when EQEnabled=false, got af=%q boost=%v", af, boost)
+	}
+
+	// All-zero (flat) bands should return empty filter and hasBoost=false
+	flatCfg := AppConfig{
+		EQEnabled: true,
+		EQBands:   []float64{0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+	}
+	if af, boost := buildEQFilter(flatCfg); af != "" || boost {
+		t.Fatalf("expected empty filter for flat EQ, got af=%q boost=%v", af, boost)
+	}
+
+	// Out-of-range gains should clamp to [-12.0, +12.0] and skip 0 dB bands
+	activeCfg := AppConfig{
+		EQEnabled: true,
+		EQBands:   []float64{20.0, 0, -18.5}, // 31Hz -> +12.0, 62Hz -> skipped, 125Hz -> -12.0
+	}
+	af, boost := buildEQFilter(activeCfg)
+	if !boost {
+		t.Errorf("expected hasBoost=true when a band > 0 dB")
+	}
+	want := "equalizer=f=31:t=q:w=1.41:g=12.0,equalizer=f=125:t=q:w=1.41:g=-12.0"
+	if af != want {
+		t.Errorf("buildEQFilter() = %q, want %q", af, want)
+	}
+}
+
+func TestAppendOutputGainWithEQAndLimiter(t *testing.T) {
+	origDir, _ := os.Getwd()
+	tmpDir := t.TempDir()
+	_ = os.Chdir(tmpDir)
+	defer func() { _ = os.Chdir(origDir) }()
+
+	// 1. EQ boost > 0 dB with OutputGainDB = 0 should still attach alimiter to prevent clipping
+	saveConfig("config.json", AppConfig{
+		EQEnabled: true,
+		EQBands:   []float64{4.5, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+	})
+	gotBoostOnly := appendOutputGain("silenceremove=start_periods=1", 0)
+	wantBoostOnly := "silenceremove=start_periods=1,equalizer=f=31:t=q:w=1.41:g=4.5,alimiter=limit=0.98:attack=2:release=40"
+	if gotBoostOnly != wantBoostOnly {
+		t.Errorf("appendOutputGain (EQ boost, 0dB gain) = %q, want %q", gotBoostOnly, wantBoostOnly)
+	}
+
+	// 2. EQ cut-only (< 0 dB) with OutputGainDB = 0 should NOT attach unnecessary alimiter
+	saveConfig("config.json", AppConfig{
+		EQEnabled: true,
+		EQBands:   []float64{-3.0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+	})
+	gotCutOnly := appendOutputGain("", 0)
+	wantCutOnly := "equalizer=f=31:t=q:w=1.41:g=-3.0"
+	if gotCutOnly != wantCutOnly {
+		t.Errorf("appendOutputGain (EQ cut, 0dB gain) = %q, want %q", gotCutOnly, wantCutOnly)
+	}
+
+	// 3. EQ + OutputGainDB > 0 should chain EQ -> volume -> single alimiter
+	gotCombined := appendOutputGain("", 6.0)
+	wantCombined := "equalizer=f=31:t=q:w=1.41:g=-3.0,volume=6.0dB,alimiter=limit=0.98:attack=2:release=40"
+	if gotCombined != wantCombined {
+		t.Errorf("appendOutputGain (EQ + 6dB gain) = %q, want %q", gotCombined, wantCombined)
+	}
+}

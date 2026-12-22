@@ -21,6 +21,67 @@ let cueLoopStopHandler = null;
 
 const cueGainNodes = {};
 
+const EQ_LABELS = ['31 Hz', '62 Hz', '125 Hz', '250 Hz', '500 Hz', '1 kHz', '2 kHz', '4 kHz', '8 kHz', '16 kHz'];
+const EQ_PRESETS = {
+  flat:      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  broadcast: [3.5, 2.5, 1.0, -1.5, -1.0, 1.0, 2.5, 3.5, 4.0, 3.0],
+  vocal:     [-3.0, -2.0, -1.0, 1.5, 3.0, 3.5, 3.0, 1.5, 0, -1.0],
+  bass:      [6.0, 5.0, 3.5, 1.5, 0, 0, 0, 0, 0, 0],
+  treble:    [0, 0, 0, 0, 0, 1.0, 2.5, 4.0, 5.5, 6.0]
+};
+
+function renderEQSliders(bands) {
+  const wrap = document.getElementById('eq-sliders-wrap');
+  if (!wrap) return;
+  const vals = (Array.isArray(bands) && bands.length === 10) ? bands : EQ_PRESETS.flat;
+  wrap.innerHTML = EQ_LABELS.map((lbl, i) => {
+    const v = Number(vals[i] || 0);
+    const fmt = (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1)) + ' dB';
+    return `
+      <div style="display:flex; flex-direction:column; align-items:center; gap:8px;">
+        <span id="eq-val-${i}" style="font-size:0.78rem; font-variant-numeric:tabular-nums; color:#8ab4f8; font-weight:600;">${fmt}</span>
+        <input id="eq-band-${i}" type="range" min="-12" max="12" step="0.5" value="${v}"
+               style="writing-mode:vertical-lr; direction:rtl; height:150px; width:24px; cursor:pointer;"
+               oninput="onEQSliderInput(${i}, this.value)">
+        <span style="font-size:0.78rem; color:#b0b3b8; font-weight:600;">${lbl}</span>
+      </div>`;
+  }).join('');
+}
+
+function onEQSliderInput(idx, val) {
+  const v = parseFloat(val) || 0;
+  const el = document.getElementById(`eq-val-${idx}`);
+  if (el) el.textContent = (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1)) + ' dB';
+}
+
+function applyEQPreset(name) {
+  const curve = EQ_PRESETS[name] || EQ_PRESETS.flat;
+  curve.forEach((v, i) => {
+    const inp = document.getElementById(`eq-band-${i}`);
+    if (inp) {
+      inp.value = v;
+      onEQSliderInput(i, v);
+    }
+  });
+}
+
+async function loadEqualizer() {
+  const res = await fetch('/api/config');
+  const cfg = await res.json();
+  const en = document.getElementById('eq-enabled');
+  if (en) en.checked = !!cfg.eq_enabled;
+  renderEQSliders(cfg.eq_bands);
+}
+
+async function saveEqualizer() {
+  const res = await fetch('/api/config');
+  const cfg = await res.json();
+  cfg.eq_enabled = !!document.getElementById('eq-enabled').checked;
+  cfg.eq_bands = EQ_LABELS.map((_, i) => parseFloat(document.getElementById(`eq-band-${i}`).value) || 0);
+  await post('/api/config', cfg);
+  alert('Equalizer settings saved!');
+}
+
 async function updateStreamStatus() {
   try {
     const res = await fetch('/api/stream/status');
@@ -353,6 +414,7 @@ function showTab(name) {
   if (name === 'tracks') { loadTrackManager(); pollScanStatus(); }
   if (name === 'cartwall') { loadCartwall(); }
   if (name === 'logs') { loadConsoleLogs(); }
+  if (name === 'equalizer') { loadEqualizer(); }
   if (name === 'settings') { loadSettings(); loadAnnouncements(); }
 }
 
@@ -1671,6 +1733,8 @@ async function loadSettings() {
   initialAudioDevice = cfg.audio_device || '';
   initialWebPort = cfg.web_port || 8080;
   checkRestartNeeded();
+  
+  loadEqualizer()
 
   document.getElementById('cfg-autoplay').checked = !!cfg.auto_play;
   document.getElementById('cfg-split-artists').checked = cfg.split_multi_artists !== false;
@@ -1698,7 +1762,7 @@ async function loadSettings() {
 
   await refreshTTSVoices(cfg.tts_voice || '');
   document.getElementById('cfg-dirty-badge').style.display = 'none';
-  checkRestartNeeded()
+  //checkRestartNeeded()
 }
 
 async function saveSettings() {

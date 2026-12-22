@@ -15,6 +15,7 @@
   <button id="btn-tracks" onclick="showTab('tracks')">Tracks</button>
   <button id="btn-cartwall" onclick="showTab('cartwall')">Cartwall</button>
   <button id="btn-logs" onclick="showTab('logs')">Logs</button>
+  <button id="btn-equalizer" onclick="showTab('equalizer')">Equalizer</button>
   <button id="btn-settings" onclick="showTab('settings')">Settings</button>
 </div>
 
@@ -635,7 +636,37 @@
   </div>
 </div>
 
-<!-- TAB 8: SETTINGS -->
+<!-- TAB 8: EQUALIZER -->
+<div id="tab-equalizer" class="tab">
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
+      <h2 style="margin:0;">10-Band Graphic Equalizer</h2>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <label style="font-weight:600; cursor:pointer;"><input id="eq-enabled" type="checkbox"> Enable Equalizer</label>
+        <button class="primary" type="button" onclick="saveEqualizer()">Save Equalizer</button>
+      </div>
+    </div>
+
+    <div class="row-form" style="margin-bottom:16px;">
+      <span style="font-size:0.88rem; color:#b0b3b8;">Presets:</span>
+      <button type="button" onclick="applyEQPreset('flat')">Flat (0 dB)</button>
+      <button type="button" onclick="applyEQPreset('broadcast')">FM Broadcast Punch</button>
+      <button type="button" onclick="applyEQPreset('vocal')">Vocal / Talk Clarity</button>
+      <button type="button" onclick="applyEQPreset('bass')">Bass Boost</button>
+      <button type="button" onclick="applyEQPreset('treble')">Bright / Air</button>
+    </div>
+
+    <div id="eq-sliders-wrap" style="display:grid; grid-template-columns:repeat(10, minmax(56px, 1fr)); gap:8px; background:#15181e; border:1px solid #2d323b; border-radius:8px; padding:18px 10px; text-align:center;">
+      <!-- Populated dynamically by renderEQSliders() in app.js -->
+    </div>
+
+    <p style="font-size:0.84rem; color:#9aa0a6; margin-top:12px; margin-bottom:0;">
+      Applies across both local output and live <code>/stream.mp3</code> / Icecast broadcasts (takes effect on the next track or crossfade in FFmpeg mode).
+    </p>
+  </div>
+</div>
+
+<!-- TAB 9: SETTINGS -->
 <div id="tab-settings" class="tab">
   <div class="card" onchange="markSettingsDirty()">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
