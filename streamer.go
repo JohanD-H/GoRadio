@@ -21,12 +21,19 @@ type StreamBroadcaster struct {
 	mixMu            sync.Mutex
 	musicBuf         []int16 // Bus 1: Main playback / music
 	voiceBuf         []int16 // Bus 2: Overlays (SayTime, DJ announcements, Cartwall)
+	voiceActiveUntil time.Time
+	musicLastFed     time.Time
 	prebuf           [][]byte
 	prebufBytes      int
 	running          bool
 	icecastConnected bool
+    voicePrimed      bool
 	stopCh           chan struct{}
 	currentSong      string
+	voiceReader      io.Reader
+	voiceVolFn       func() int
+	voiceDoneCh      chan struct{}
+
 }
 
 var globalStreamer = &StreamBroadcaster{
@@ -47,7 +54,7 @@ func playPCMHeadless(r io.Reader, getVol func() int, isStopped func() bool) erro
 
 func playPCMHeadlessBus(r io.Reader, getVol func() int, isStopped func() bool, bus int) error {
 	const bytesPerSec = 44100 * 4
-	buf := make([]byte, 8192)
+	buf := make([]byte, 3528) // 20ms per chunk
 	startTime := time.Now()
 	var totalBytes int64
 
@@ -61,9 +68,17 @@ func playPCMHeadlessBus(r io.Reader, getVol func() int, isStopped func() bool, b
 			globalStreamer.FeedBusPCM(bus, buf[:n])
 
 			totalBytes += int64(n)
-			expectedElapsed := time.Duration(float64(totalBytes) / float64(bytesPerSec) * float64(time.Second))
-			if sleepDur := expectedElapsed - time.Since(startTime); sleepDur > 0 {
-				time.Sleep(sleepDur)
+			expected := time.Duration(float64(totalBytes) / float64(bytesPerSec) * float64(time.Second))
+			for !isStopped() {
+				rem := expected - time.Since(startTime)
+				if rem <= 2*time.Millisecond {
+					break
+				}
+				if rem > 10*time.Millisecond {
+					time.Sleep(5 * time.Millisecond)
+				} else {
+					time.Sleep(1 * time.Millisecond)
+				}
 			}
 		}
 		if err != nil {
@@ -71,6 +86,7 @@ func playPCMHeadlessBus(r io.Reader, getVol func() int, isStopped func() bool, b
 		}
 	}
 }
+
 
 // FeedBusPCM appends 44.1kHz stereo s16le PCM to either bus 0 (main music) or bus 1 (voice/overlay).
 func (sb *StreamBroadcaster) FeedBusPCM(bus int, pcm []byte) {
@@ -85,23 +101,25 @@ func (sb *StreamBroadcaster) FeedBusPCM(bus int, pcm []byte) {
 	sb.mixMu.Lock()
 	defer sb.mixMu.Unlock()
 
-	const maxSamples = 88200 // cap at ~1s
 	if bus == 1 {
-		if len(sb.voiceBuf) > maxSamples {
-			sb.voiceBuf = sb.voiceBuf[len(sb.voiceBuf)-maxSamples:]
+		const maxVoiceSamples = 1323000 // ~15s cap so full SayTime / voice overlays buffer cleanly
+		if len(sb.voiceBuf) > maxVoiceSamples {
+			sb.voiceBuf = sb.voiceBuf[len(sb.voiceBuf)-maxVoiceSamples:]
 		}
 		for i := 0; i < samples; i++ {
 			sb.voiceBuf = append(sb.voiceBuf, int16(binary.LittleEndian.Uint16(pcm[i*2:i*2+2])))
 		}
 	} else {
-		if len(sb.musicBuf) > maxSamples {
-			sb.musicBuf = sb.musicBuf[len(sb.musicBuf)-maxSamples:]
+		const maxMusicSamples = 88200 // ~1s cap for live music bus
+		if len(sb.musicBuf) > maxMusicSamples {
+			sb.musicBuf = sb.musicBuf[len(sb.musicBuf)-maxMusicSamples:]
 		}
 		for i := 0; i < samples; i++ {
 			sb.musicBuf = append(sb.musicBuf, int16(binary.LittleEndian.Uint16(pcm[i*2:i*2+2])))
 		}
 	}
 }
+
 
 // FeedPCM defaults to Bus 0 (main program)
 func (sb *StreamBroadcaster) FeedPCM(pcm []byte) {
@@ -136,6 +154,35 @@ func (sb *StreamBroadcaster) Stats(host string) StreamStats {
     }
 }
 
+// PlayVoiceStream feeds an io.Reader (such as SayTime FFmpeg stdout) directly into the master mixer clock
+// with zero secondary sleep loops or buffer drift, blocking until EOF.
+func (sb *StreamBroadcaster) PlayVoiceStream(r io.Reader, getVol func() int) {
+	sb.mu.RLock()
+	active := sb.running
+	sb.mu.RUnlock()
+	if !active {
+		_, _ = io.Copy(io.Discard, r)
+		return
+	}
+
+	done := make(chan struct{})
+	sb.mixMu.Lock()
+	// Close any previous voice stream if still open
+	if sb.voiceDoneCh != nil {
+		select {
+		case <-sb.voiceDoneCh:
+		default:
+			close(sb.voiceDoneCh)
+		}
+	}
+	sb.voiceReader = r
+	sb.voiceVolFn = getVol
+	sb.voiceDoneCh = done
+	sb.mixMu.Unlock()
+
+	<-done
+}
+
 // buildICYMetadataFrame formats "StreamTitle='Artist - Title';" into a 16-byte-aligned ICY metadata block.
 func buildICYMetadataFrame(song string) []byte {
 	clean := strings.ReplaceAll(song, "'", " ")
@@ -155,64 +202,96 @@ func buildICYMetadataFrame(song string) []byte {
 	return frame
 }
 
-// drainAvailable mixes Bus 0 + Bus 1 in lockstep at 1x speed.
 func (sb *StreamBroadcaster) drainAvailable(maxBytes int, padSilenceBytes int) []byte {
 	sb.mixMu.Lock()
 	mAvail := len(sb.musicBuf)
-	vAvail := len(sb.voiceBuf)
-	var avail int
-	if mAvail > 0 && vAvail > 0 {
-		avail = min(mAvail, vAvail)
+	vBufAvail := len(sb.voiceBuf)
+	hasVoiceReader := sb.voiceReader != nil
+
+	// Determine target sample count to drain this tick
+	take := maxBytes / 2
+	if mAvail > 0 {
+		if mAvail < take {
+			take = mAvail
+		}
+	} else if hasVoiceReader {
+		// Standalone voiceReader (headless mode with no music playing)
+	} else if vBufAvail > 0 {
+		if vBufAvail < take {
+			take = vBufAvail
+		}
 	} else {
-		avail = max(mAvail, vAvail)
+		sb.mixMu.Unlock()
+		if padSilenceBytes > 0 {
+			return make([]byte, padSilenceBytes)
+		}
+		return nil
 	}
 
-	if avail > 0 {
-		take := maxBytes / 2
-		if avail < take {
-			take = avail
+	// 1. If headless voiceReader is active, pull exact matching sample count in lockstep
+	var voiceBytes []byte
+	if hasVoiceReader && take > 0 {
+		buf := make([]byte, take*2)
+		n, err := io.ReadFull(sb.voiceReader, buf)
+		if n > 0 {
+			vol := 100
+			if sb.voiceVolFn != nil {
+				vol = sb.voiceVolFn()
+			}
+			scalePCM16(buf[:n], vol)
+			voiceBytes = buf[:n]
 		}
-		out := make([]byte, take*2)
-		for i := 0; i < take; i++ {
-			var sum int32
-			if i < mAvail {
-				sum += int32(sb.musicBuf[i])
+		if err != nil {
+			sb.voiceReader = nil
+			sb.voiceVolFn = nil
+			if sb.voiceDoneCh != nil {
+				close(sb.voiceDoneCh)
+				sb.voiceDoneCh = nil
 			}
-			if i < vAvail {
-				sum += int32(sb.voiceBuf[i])
-			}
-			if sum > 32767 {
-				sum = 32767
-			} else if sum < -32768 {
-				sum = -32768
-			}
-			binary.LittleEndian.PutUint16(out[i*2:i*2+2], uint16(int16(sum)))
 		}
-		if mAvail > 0 {
-			mTake := take
-			if mAvail < mTake {
-				mTake = mAvail
-			}
-			copy(sb.musicBuf, sb.musicBuf[mTake:])
-			sb.musicBuf = sb.musicBuf[:mAvail-mTake]
-		}
-		if vAvail > 0 {
-			vTake := take
-			if vAvail < vTake {
-				vTake = vAvail
-			}
-			copy(sb.voiceBuf, sb.voiceBuf[vTake:])
-			sb.voiceBuf = sb.voiceBuf[:vAvail-vTake]
-		}
+	}
+
+	vReaderSamples := len(voiceBytes) / 2
+	outSamples := take
+	if mAvail == 0 && hasVoiceReader {
+		outSamples = vReaderSamples
+	}
+	if outSamples <= 0 {
 		sb.mixMu.Unlock()
-		return out
+		return nil
+	}
+
+	out := make([]byte, outSamples*2)
+	for i := 0; i < outSamples; i++ {
+		var sum int32
+		if i < mAvail {
+			sum += int32(sb.musicBuf[i])
+		}
+		if i < vReaderSamples {
+			sum += int32(int16(binary.LittleEndian.Uint16(voiceBytes[i*2 : i*2+2])))
+		} else if i < vBufAvail {
+			sum += int32(sb.voiceBuf[i])
+		}
+		if sum > 32767 {
+			sum = 32767
+		} else if sum < -32768 {
+			sum = -32768
+		}
+		binary.LittleEndian.PutUint16(out[i*2:i*2+2], uint16(int16(sum)))
+	}
+
+	if mAvail > 0 {
+		mTake := min(mAvail, outSamples)
+		copy(sb.musicBuf, sb.musicBuf[mTake:])
+		sb.musicBuf = sb.musicBuf[:mAvail-mTake]
+	}
+	if vBufAvail > 0 {
+		vTake := min(vBufAvail, outSamples)
+		copy(sb.voiceBuf, sb.voiceBuf[vTake:])
+		sb.voiceBuf = sb.voiceBuf[:vBufAvail-vTake]
 	}
 	sb.mixMu.Unlock()
-
-	if padSilenceBytes > 0 {
-		return make([]byte, padSilenceBytes)
-	}
-	return nil
+	return out
 }
 
 func (sb *StreamBroadcaster) StartOrReload(cfg AppConfig) {

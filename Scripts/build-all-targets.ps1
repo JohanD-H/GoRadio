@@ -44,6 +44,13 @@ foreach ($os in @("windows", "linux", "darwin")) {
     }
 }
 
+Write-Host "Running tests..." -ForegroundColor Yellow
+go test ./...
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "GoRadio tests failed! Build aborted."
+    exit $LASTEXITCODE
+}
+
 Write-Host "Building GoRadio ($Version)..." -ForegroundColor Yellow
 
 $ldflags = "-s -w -X main.version=$Version"
@@ -64,6 +71,7 @@ foreach ($t in $targets) {
 
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Failed to build $($t.Out)"
+        exit $LASTEXITCODE
     }
 
     # Compute lowercase SHA256 hash in standard sha256sum format
@@ -77,4 +85,4 @@ foreach ($t in $targets) {
 Write-Host "`nBuild complete! Output in ./dist (Version: $Version):" -ForegroundColor Green
 Get-ChildItem "dist" | Format-Table Name, @{Name="Size (MB)"; Expression={[math]::Round($_.Length / 1MB, 2)}} -AutoSize
 
-Remove-Item Env:\CGO_ENABLED, Env:\GOOS, Env:\GOARCH -ErrorAction SilentlyContinue
+Remove-Item Env:\CGO_ENABLED, Env:\GOOS, Env:\GOARCH, Env:\GOARM -ErrorAction SilentlyContinue

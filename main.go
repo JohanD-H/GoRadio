@@ -35,11 +35,14 @@ import (
 	"fmt"
 	"log"
 	"os"
+    "os/exec"
     "os/signal"
+    "sync/atomic"
     "syscall"
 )
 
 var version = "dev"
+var restartRequested atomic.Bool
 
 func main() {
 	cfgFile := flag.String("config", "config.json", "Path to configuration file")
@@ -131,10 +134,24 @@ func main() {
 			fmt.Println("\nShutdown requested from Web UI, shutting down GoRadio...")
 		}
         
-        cartwall.StopAll()
+		cartwall.StopAll()
 		engine.Stop()
 		_, _ = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE);`)
 		_ = db.Close()
 		fmt.Println("GoRadio stopped cleanly.")
+
+		if restartRequested.Load() {
+			// Under Linux systemd (INVOCATION_ID is set), exiting cleanly lets systemd Restart=always relaunch it
+			if os.Getenv("INVOCATION_ID") == "" {
+				if exe, err := os.Executable(); err == nil {
+					cmd := exec.Command(exe, os.Args[1:]...)
+					cmd.Stdout = os.Stdout
+					cmd.Stderr = os.Stderr
+					cmd.Stdin = os.Stdin
+					_ = cmd.Start()
+				}
+			}
+		}
 	}
 }
+

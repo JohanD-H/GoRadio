@@ -619,82 +619,61 @@
   </div>
 </div>
 
-<!-- TAB 7: SETTINGS -->
-<div id="tab-settings" class="tab">
-  <div class="card" onchange="markSettingsDirty()">
-    <h2>Station Settings (config.json - restart to apply audio/port changes)</h2>
-    <div class="row-form">
-      <label>Audio Device:</label>
-      <select id="cfg-device" style="min-width:260px;"><option value="">Default OS Output</option></select>
-      <label>Web Port:</label>
-      <input id="cfg-port" type="number" style="width:80px;">
-      <label><input id="cfg-autoplay" type="checkbox"> Auto-Play on Launch</label>
-      <label><input id="cfg-split-artists" type="checkbox"> Split Multi-Artist Tags</label>
-      <div class="row-form">
-        <label><input id="cfg-trim-start" type="checkbox"> Skip Start Silence</label>
-        <label><input id="cfg-trim-end" type="checkbox"> Skip End Silence</label>
-        <label title="Audio quieter than this dB level is treated as silence (default: -50 dB)">Silence Threshold (dB):</label>
-        <input id="cfg-trim-db" type="number" min="-80" max="-10" value="-50" style="width:65px;">
+<!-- TAB 7: LIVE CONSOLE LOGS -->
+<div id="tab-logs" class="tab">
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+      <h2 style="margin:0;">Live Console Output</h2>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <label style="font-size:0.85rem;"><input id="log-autoscroll" type="checkbox" checked> Auto-scroll</label>
+        <button type="button" onclick="loadConsoleLogs()">Refresh</button>
+        <button type="button" class="danger" onclick="clearConsoleLogs()">Clear</button>
+        <button type="button" onclick="downloadConsoleLogs()">Download .txt</button>
       </div>
     </div>
+    <pre id="console-log-box" style="background:#0d0f12; color:#d1d5db; border:1px solid #2c313a; border-radius:6px; padding:12px; height:62vh; overflow-y:auto; font-family:Consolas,Monaco,monospace; font-size:0.84rem; line-height:1.45; white-space:pre-wrap; margin:0;"></pre>
+  </div>
+</div>
+
+<!-- TAB 8: SETTINGS -->
+<div id="tab-settings" class="tab">
+  <div class="card" onchange="markSettingsDirty()">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+      <h2 style="margin:0;">Station Settings (config.json - restart to apply audio/port changes)</h2>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <span id="cfg-restart-badge" class="badge" style="display:none; color:#fbbc04;">Restart required for audio/port changes</span>
+        <button id="btn-restart" type="button" onclick="restartServer()">Restart Server</button>
+        <button class="danger" type="button" onclick="shutdownServer()">Shutdown Server</button>
+      </div>
+    </div>
+
+    <div class="row-form">
+      <label>Audio Device:</label>
+      <select id="cfg-device" style="min-width:260px;" onchange="checkRestartNeeded()"><option value="">Default OS Output</option></select>
+      <label>Web Port:</label>
+      <input id="cfg-port" type="number" style="width:80px;" oninput="checkRestartNeeded()">
+      <label><input id="cfg-autoplay" type="checkbox"> Auto-Play on Launch</label>
+      <label><input id="cfg-split-artists" type="checkbox"> Split Multi-Artist Tags</label>
+    </div>
+
+    <div class="row-form">
+      <label><input id="cfg-trim-start" type="checkbox"> Skip Start Silence</label>
+      <label><input id="cfg-trim-end" type="checkbox"> Skip End Silence</label>
+      <label title="Audio quieter than this dB level is treated as silence (default: -50 dB)">Silence Threshold (dB):</label>
+      <input id="cfg-trim-db" type="number" min="-80" max="-10" value="-50" style="width:65px;">
+    </div>
+
     <div class="row-form">
       <label>SayTime Folder:</label>
       <input id="cfg-saytime" type="text" style="width:180px;" placeholder="./SayTime">
       <button type="button" onclick="openBrowser('cfg-saytime', true)">Browse...</button>
     </div>
+
     <div class="row-form">
       <label>TTS Program (blank = OS built-in):</label>
       <input id="cfg-tts-bin" type="text" style="width:240px;" placeholder="e.g. bin\balcon.exe" onchange="refreshTTSVoices()">
       <button type="button" onclick="openBrowser('cfg-tts-bin', false)">Browse...</button>
       <button type="button" onclick="applyBalconPreset()" title="Fill standard Balabolka CLI arguments">Use Balabolka Preset</button>
-    </div>
-    
-    <div class="card" onchange="markSettingsDirty()">
-      <h2>Live Streaming &amp; Icecast / Shoutcast Output</h2>
-      <p style="font-size:0.86rem; color:#b0b3b8; margin-top:0;">
-        Encodes audio via FFmpeg (requires Audio Engine set to <strong>FFmpeg</strong>). Built-in stream URL: <code>/stream.mp3</code>
-      </p>
-      <div class="row-form">
-        <label><input id="cfg-stream-enabled" type="checkbox"> Enable Live Streaming</label>
-        <label>MP3 Bitrate:
-          <select id="cfg-stream-bitrate">
-            <option value="64">64 kbps</option>
-            <option value="96">96 kbps</option>
-            <option value="128" selected>128 kbps</option>
-            <option value="192">192 kbps</option>
-            <option value="256">256 kbps</option>
-            <option value="320">320 kbps</option>
-          </select>
-        </label>
-        <label>Station Name:
-          <input id="cfg-station-name" type="text" style="width:190px;" placeholder="GoRadio Live">
-        </label>
-        <label>Genre:
-          <input id="cfg-station-genre" type="text" style="width:130px;" placeholder="Variety">
-        </label>
-      </div>
-
-      <div class="row-form" style="margin-top:8px; padding-top:8px; border-top:1px solid #2d323b;">
-        <label><input id="cfg-icecast-enabled" type="checkbox"> Push to External Icecast / Shoutcast Server</label>
-      </div>
-      <div class="row-form">
-        <label>Server Host:
-          <input id="cfg-icecast-host" type="text" style="width:170px;" placeholder="127.0.0.1">
-        </label>
-        <label>Port:
-          <input id="cfg-icecast-port" type="number" min="1" max="65535" value="8000" style="width:80px;">
-        </label>
-        <label>Mountpoint:
-          <input id="cfg-icecast-mount" type="text" style="width:130px;" placeholder="/stream.mp3">
-        </label>
-        <label>Source User:
-          <input id="cfg-icecast-user" type="text" style="width:100px;" placeholder="source">
-        </label>
-        <label>Password:
-          <input id="cfg-icecast-pass" type="password" style="width:130px;" placeholder="hackme">
-        </label>
-      </div>
-      <button class="primary" onclick="saveSettings()">Save Streaming Settings</button>
     </div>
 
     <div class="row-form">
@@ -703,6 +682,7 @@
       <button type="button" onclick="refreshTTSVoices()">Refresh Voices</button>
       <button type="button" onclick="testTTS()">Test Voice</button>
     </div>
+
     <div class="row-form">
       <label title="Available placeholders: %voice%, %text%, %out%">TTS Arguments:</label>
       <input id="cfg-tts-args" type="text" style="flex:1; min-width:320px;"
@@ -710,6 +690,7 @@
              placeholder='-n "%voice%" -t "%text%" -w "%out%"'>
       <span class="badge" title='Copyable placeholders: %voice%  %text%  %out%'>Tokens: %voice% %text% %out%</span>
     </div>
+
     <div class="row-form">
       <label>Audio Engine:
         <select id="cfg-backend" onchange="markSettingsDirty()">
@@ -717,8 +698,6 @@
           <option value="mpv">MPV (External IPC)</option>
         </select>
       </label>
-    </div>
-    <div class="row-form">
       <label>Crossfade (sec):
         <input id="cfg-crossfade" type="number" min="0" max="15" step="0.5" style="width:70px;" onchange="markSettingsDirty()">
       </label>
@@ -726,9 +705,61 @@
         <input id="cfg-gain-db" type="number" min="0" max="24" step="1" value="0" style="width:70px;" onchange="markSettingsDirty()">
       </label>
     </div>
-    <button class="primary" onclick="saveSettings()">Save Station Settings</button>
-    <button class="danger" style="float:right;" onclick="shutdownServer()">Shutdown Server</button>
-    <span id="cfg-dirty-badge" class="badge" style="display:none; color:#fbbc04; margin-left:8px;">Unsaved changes</span>
+
+    <div style="margin-top:10px;">
+      <button class="primary" onclick="saveSettings()">Save Station Settings</button>
+      <span id="cfg-dirty-badge" class="badge" style="display:none; color:#fbbc04; margin-left:8px;">Unsaved changes</span>
+    </div>
+  </div>
+
+  <div class="card" onchange="markSettingsDirty()">
+    <h2>Live Streaming &amp; Icecast / Shoutcast Output</h2>
+    <p style="font-size:0.86rem; color:#b0b3b8; margin-top:0;">
+      Encodes audio via FFmpeg (requires Audio Engine set to <strong>FFmpeg</strong>). Built-in stream URL: <code>/stream.mp3</code>
+    </p>
+    <div class="row-form">
+      <label><input id="cfg-stream-enabled" type="checkbox"> Enable Live Streaming</label>
+      <label>MP3 Bitrate:
+        <select id="cfg-stream-bitrate">
+          <option value="64">64 kbps</option>
+          <option value="96">96 kbps</option>
+          <option value="128" selected>128 kbps</option>
+          <option value="192">192 kbps</option>
+          <option value="256">256 kbps</option>
+          <option value="320">320 kbps</option>
+        </select>
+      </label>
+      <label>Station Name:
+        <input id="cfg-station-name" type="text" style="width:190px;" placeholder="GoRadio Live">
+      </label>
+      <label>Genre:
+        <input id="cfg-station-genre" type="text" style="width:130px;" placeholder="Variety">
+      </label>
+    </div>
+
+    <div class="row-form" style="margin-top:8px; padding-top:8px; border-top:1px solid #2d323b;">
+      <label><input id="cfg-icecast-enabled" type="checkbox"> Push to External Icecast / Shoutcast Server</label>
+    </div>
+    <div class="row-form">
+      <label>Server Host:
+        <input id="cfg-icecast-host" type="text" style="width:170px;" placeholder="127.0.0.1">
+      </label>
+      <label>Port:
+        <input id="cfg-icecast-port" type="number" min="1" max="65535" value="8000" style="width:80px;">
+      </label>
+      <label>Mountpoint:
+        <input id="cfg-icecast-mount" type="text" style="width:130px;" placeholder="/stream.mp3">
+      </label>
+      <label>Source User:
+        <input id="cfg-icecast-user" type="text" style="width:100px;" placeholder="source">
+      </label>
+      <label>Password:
+        <input id="cfg-icecast-pass" type="password" style="width:130px;" placeholder="hackme">
+      </label>
+    </div>
+    <div style="margin-top:10px;">
+      <button class="primary" onclick="saveSettings()">Save Streaming Settings</button>
+    </div>
   </div>
 
   <div class="card" onchange="markAnnouncementsDirty()">
@@ -775,23 +806,6 @@
       <input id="import-file" type="file" accept=".json" style="display:none;" onchange="importBackup(this)">
       <button type="button" onclick="document.getElementById('import-file').click()">Import Settings (.json)</button>
     </div>
-  </div>
-
-</div>
-
-<!-- TAB 7: LIVE CONSOLE LOGS -->
-<div id="tab-logs" class="tab">
-  <div class="card">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-      <h2 style="margin:0;">Live Console Output</h2>
-      <div style="display:flex; gap:10px; align-items:center;">
-        <label style="font-size:0.85rem;"><input id="log-autoscroll" type="checkbox" checked> Auto-scroll</label>
-        <button type="button" onclick="loadConsoleLogs()">Refresh</button>
-        <button type="button" class="danger" onclick="clearConsoleLogs()">Clear</button>
-        <button type="button" onclick="downloadConsoleLogs()">Download .txt</button>
-      </div>
-    </div>
-    <pre id="console-log-box" style="background:#0d0f12; color:#d1d5db; border:1px solid #2c313a; border-radius:6px; padding:12px; height:62vh; overflow-y:auto; font-family:Consolas,Monaco,monospace; font-size:0.84rem; line-height:1.45; white-space:pre-wrap; margin:0;"></pre>
   </div>
 </div>
 

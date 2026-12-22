@@ -124,7 +124,7 @@ func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) 
 
 		for i, item := range items {
 			args = append(args, "-i", item.FilePath)
-			f := fmt.Sprintf("[%d:a]aresample=44100,aformat=channel_layouts=stereo", i)
+			f := fmt.Sprintf("[%d:a]aresample=44100,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS", i)
 			if appCfg.TrimStartSilence {
 				f += fmt.Sprintf(",silenceremove=start_periods=1:start_duration=0.05:start_threshold=%ddB", thresh)
 			}
@@ -150,7 +150,11 @@ func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) 
 		cmd := exec.Command("ffmpeg", args...)
 		stdout, err := cmd.StdoutPipe()
 		if err == nil && cmd.Start() == nil {
-			_ = playPCMStreamBus(stdout, deviceName, func() int { return vol }, func() bool { return false }, 1)
+			if strings.EqualFold(deviceName, "none") || strings.EqualFold(deviceName, "null") {
+				globalStreamer.PlayVoiceStream(stdout, func() int { return vol })
+			} else {
+				_ = playPCMStreamBus(stdout, deviceName, func() int { return vol }, func() bool { return false }, 1)
+			}
 			_ = cmd.Wait()
 			return
 		}

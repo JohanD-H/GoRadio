@@ -1,10 +1,17 @@
 package main
 
 import (
+    "bytes"
+    "context"
 	"database/sql"
+    "encoding/binary"
+    "net/http"
+    "net/http/httptest"
 	"os"
 	"path/filepath"
+    "strings"
 	"testing"
+    "time"
 
 	_ "modernc.org/sqlite"
 )
@@ -228,5 +235,179 @@ func TestGetStateCueSliceElapsedAndRemaining(t *testing.T) {
 	st := engine.GetState()
 	if st.ElapsedSec != 2.0 || st.RemainingSec != 3.0 {
 		t.Errorf("paused cue state = (elapsed=%.2f, rem=%.2f), want (2.00, 3.00)", st.ElapsedSec, st.RemainingSec)
+	}
+}
+
+func TestBuildICYMetadataFrame(t *testing.T) {
+	frame := buildICYMetadataFrame("Spyro Gyra - Christmas Time Is Here")
+	if len(frame) < 17 {
+		t.Fatalf("expected frame length >= 17, got %d", len(frame))
+	}
+	blocks := int(frame[0])
+	if len(frame) != 1+blocks*16 {
+		t.Errorf("frame length %d is not 1 + 16*blocks (%d)", len(frame), 1+blocks*16)
+	}
+	payload := string(bytes.TrimRight(frame[1:], "\x00"))
+	want := "StreamTitle='Spyro Gyra - Christmas Time Is Here';"
+	if payload != want {
+		t.Errorf("ICY payload = %q, want %q", payload, want)
+	}
+
+	// Single quotes inside song titles should be sanitized so ICY parsers don't truncate early
+	qFrame := buildICYMetadataFrame("Don't Stop Believin'")
+	qPayload := string(bytes.TrimRight(qFrame[1:], "\x00"))
+	if strings.Contains(qPayload[len("StreamTitle='"):len(qPayload)-2], "'") {
+		t.Errorf("expected inner single quotes to be stripped, got %q", qPayload)
+	}
+}
+
+func TestStreamBroadcasterDualBusMixingAndClipping(t *testing.T) {
+	sb := &StreamBroadcaster{
+		listeners: make(map[chan []byte]struct{}),
+		running:   true,
+	}
+
+	// Helper to encode two 16-bit samples into 4 bytes
+	pack := func(a, b int16) []byte {
+		out := make([]byte, 4)
+		binary.LittleEndian.PutUint16(out[0:2], uint16(a))
+		binary.LittleEndian.PutUint16(out[2:4], uint16(b))
+		return out
+	}
+
+	// Feed +25000 on Bus 0 (music) and +15000 on Bus 1 (voice) -> should clamp to +32767
+	// Feed -25000 on Bus 0 and -15000 on Bus 1 -> should clamp to -32768
+	sb.FeedBusPCM(0, pack(25000, -25000))
+	sb.FeedBusPCM(1, pack(15000, -15000))
+
+	mixed := sb.drainAvailable(4, 0)
+	if len(mixed) != 4 {
+		t.Fatalf("expected 4 drained bytes, got %d", len(mixed))
+	}
+	s0 := int16(binary.LittleEndian.Uint16(mixed[0:2]))
+	s1 := int16(binary.LittleEndian.Uint16(mixed[2:4]))
+	if s0 != 32767 || s1 != -32768 {
+		t.Errorf("clamped samples = (%d, %d), want (32767, -32768)", s0, s1)
+	}
+
+	// Buffer should now be empty; draining with padSilenceBytes=8 should return 8 zero bytes
+	sil := sb.drainAvailable(4, 8)
+	if len(sil) != 8 {
+		t.Fatalf("expected 8 silence bytes, got %d", len(sil))
+	}
+	for i, b := range sil {
+		if b != 0 {
+			t.Fatalf("expected silence byte 0 at index %d, got %d", i, b)
+		}
+	}
+}
+
+func TestStreamBroadcasterSubscribeAndStats(t *testing.T) {
+	sb := &StreamBroadcaster{
+		listeners: make(map[chan []byte]struct{}),
+		running:   true,
+	}
+
+	ch1, _ := sb.subscribe()
+	ch2, _ := sb.subscribe()
+	st := sb.Stats("localhost:8080")
+	if st.ListenerCount != 2 {
+		t.Errorf("ListenerCount = %d, want 2", st.ListenerCount)
+	}
+
+	sb.unsubscribe(ch1)
+	sb.unsubscribe(ch2)
+	stAfter := sb.Stats("localhost:8080")
+	if stAfter.ListenerCount != 0 {
+		t.Errorf("ListenerCount after unsubscribe = %d, want 0", stAfter.ListenerCount)
+	}
+}
+
+func TestServeHTTPICYHeadersAndMetadataInjection(t *testing.T) {
+	// Temporarily point working dir to a temp folder with StreamEnabled: true
+	origDir, _ := os.Getwd()
+	tmpDir := t.TempDir()
+	_ = os.Chdir(tmpDir)
+	defer func() { _ = os.Chdir(origDir) }()
+
+	saveConfig("config.json", AppConfig{
+		StreamEnabled: true,
+		StreamBitrate: 128,
+		StreamName:    "GoRadio Test",
+		StreamGenre:   "Eclectic",
+	})
+
+	sb := &StreamBroadcaster{
+		listeners:   make(map[chan []byte]struct{}),
+		running:     true,
+		currentSong: "Spyro Gyra - Christmas Time Is Here",
+	}
+
+	// Pre-populate burst buffer with 16,005 bytes so the 16,000-byte icy-metaint boundary triggers immediately
+	sb.broadcast(bytes.Repeat([]byte{0xAA}, 16005))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest(http.MethodGet, "/stream.mp3", nil).WithContext(ctx)
+	req.Header.Set("Icy-MetaData", "1")
+	rec := httptest.NewRecorder()
+
+	done := make(chan struct{})
+	go func() {
+		sb.ServeHTTP(rec, req)
+		close(done)
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	<-done
+
+	// Verify exact lowercase "icy-metaint" map key (bypassing Go's CanonicalMIMEHeaderKey)
+	vals, ok := rec.Header()["icy-metaint"]
+	if !ok || len(vals) == 0 || vals[0] != "16000" {
+		t.Fatalf("expected exact lowercase icy-metaint=16000 header, got map=%v", rec.Header())
+	}
+
+	body := rec.Body.Bytes()
+	if len(body) <= 16005 {
+		t.Fatalf("expected injected ICY metadata block after 16000 audio bytes, got total len=%d", len(body))
+	}
+	if !bytes.Contains(body[16000:], []byte("StreamTitle='Spyro Gyra - Christmas Time Is Here';")) {
+		t.Errorf("expected StreamTitle metadata block at byte 16000 boundary")
+	}
+}
+
+func TestPlayVoiceStreamLockstepMix(t *testing.T) {
+	sb := &StreamBroadcaster{
+		listeners: make(map[chan []byte]struct{}),
+		running:   true,
+	}
+
+	// 4 bytes of music (+1000, +1000) and 4 bytes of voice (+500, +500)
+	musicPCM := []byte{0xe8, 0x03, 0xe8, 0x03}
+	voicePCM := []byte{0xf4, 0x01, 0xf4, 0x01}
+	sb.FeedBusPCM(0, musicPCM)
+
+	done := make(chan struct{})
+	go func() {
+		sb.PlayVoiceStream(bytes.NewReader(voicePCM), func() int { return 100 })
+		close(done)
+	}()
+
+	time.Sleep(20 * time.Millisecond)
+	mixed := sb.drainAvailable(4, 0)
+	if len(mixed) != 4 {
+		t.Fatalf("expected 4 mixed bytes, got %d", len(mixed))
+	}
+	s0 := int16(binary.LittleEndian.Uint16(mixed[0:2]))
+	if s0 != 1500 {
+		t.Errorf("mixed sample = %d, want 1500 (1000 music + 500 voice)", s0)
+	}
+
+	// Trigger EOF read on next drain so PlayVoiceStream unblocks cleanly
+	_ = sb.drainAvailable(4, 0)
+	select {
+	case <-done:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatalf("PlayVoiceStream did not return after voice reader reached EOF")
 	}
 }

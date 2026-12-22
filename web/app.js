@@ -14,6 +14,8 @@ const mgrLimit = 100;
 let browserTargetInput = '';
 let browserDirsOnly = false;
 let browserParent = '';
+let initialAudioDevice = '';
+let initialWebPort = 8080;
 
 let cueLoopStopHandler = null;
 
@@ -238,6 +240,10 @@ async function importBackup(input) {
   alert('All settings, categories, rotations, events, and cartwalls imported successfully!');
 }
 
+function escHtml(str) {
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 async function shutdownServer() {
   if (!confirm('Stop playback and shut down GoRadio?')) return;
   try {
@@ -246,8 +252,27 @@ async function shutdownServer() {
   document.body.innerHTML = '<div style="text-align:center; margin-top:80px; color:#e4e6eb;"><h2>GoRadio has shut down cleanly.</h2><p>You can close this browser tab.</p></div>';
 }
 
-function escHtml(str) {
-  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+async function restartServer() {
+  if (!confirm('Stop playback and restart GoRadio now?')) return;
+  const newPort = parseInt(document.getElementById('cfg-port').value) || 8080;
+  try {
+    await fetch('/api/restart', { method: 'POST' });
+  } catch (e) {}
+
+  document.body.innerHTML = '<div style="text-align:center; margin-top:80px; color:#e4e6eb;"><h2>Restarting GoRadio...</h2><p>Reconnecting automatically as soon as the server is back online.</p></div>';
+
+  setTimeout(() => {
+    const targetOrigin = `${window.location.protocol}//${window.location.hostname}:${newPort}`;
+    const poll = setInterval(async () => {
+      try {
+        const res = await fetch(`${targetOrigin}/api/config`, { cache: 'no-store' });
+        if (res.ok) {
+          clearInterval(poll);
+          window.location.href = targetOrigin;
+        }
+      } catch (e) {}
+    }, 800);
+  }, 1500);
 }
 
 async function downloadConsoleLogs() {
@@ -259,6 +284,24 @@ async function downloadConsoleLogs() {
   a.download = `goradio-console-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+
+function checkRestartNeeded() {
+  const curDev = document.getElementById('cfg-device').value.trim();
+  const curPort = parseInt(document.getElementById('cfg-port').value) || 8080;
+  const needsRestart = (curDev !== initialAudioDevice) || (curPort !== initialWebPort);
+
+  const badge = document.getElementById('cfg-restart-badge');
+  const btn = document.getElementById('btn-restart');
+  if (badge) badge.style.display = needsRestart ? 'inline-block' : 'none';
+  if (btn) {
+    if (needsRestart) {
+      btn.classList.add('primary');
+    } else {
+      btn.classList.remove('primary');
+    }
+  }
 }
 
 async function loadConsoleLogs() {
@@ -1606,6 +1649,7 @@ function applyBalconPreset() {
 }
 
 async function loadSettings() {
+
   const [cfgRes, devRes] = await Promise.all([fetch('/api/config'), fetch('/api/devices')]);
   const cfg = await cfgRes.json();
   const devs = (await devRes.json()) || [];
@@ -1623,6 +1667,11 @@ async function loadSettings() {
 
   sel.value = cfg.audio_device || '';
   document.getElementById('cfg-port').value = cfg.web_port || 8080;
+  
+  initialAudioDevice = cfg.audio_device || '';
+  initialWebPort = cfg.web_port || 8080;
+  checkRestartNeeded();
+
   document.getElementById('cfg-autoplay').checked = !!cfg.auto_play;
   document.getElementById('cfg-split-artists').checked = cfg.split_multi_artists !== false;
   document.getElementById('cfg-saytime').value = cfg.say_time_dir || './SayTime';
@@ -1649,6 +1698,7 @@ async function loadSettings() {
 
   await refreshTTSVoices(cfg.tts_voice || '');
   document.getElementById('cfg-dirty-badge').style.display = 'none';
+  checkRestartNeeded()
 }
 
 async function saveSettings() {
@@ -1689,8 +1739,18 @@ async function saveSettings() {
   renderAutoPlayButton();
 
   await post('/api/config', cfg);
+  
+  const needsRestart = (cfg.audio_device !== initialAudioDevice) || (cfg.web_port !== initialWebPort);
+  const restartBadge = document.getElementById('cfg-restart-badge');
+  const restartBtn = document.getElementById('btn-restart');
+  if (needsRestart) {
+    restartBadge.style.display = 'inline-block';
+    restartBtn.classList.add('primary');
+  }
+
   document.getElementById('cfg-dirty-badge').style.display = 'none';
   alert('Station settings saved to config.json');
+  checkRestartNeeded()
 }
 
 async function testTTS() {

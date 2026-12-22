@@ -6,6 +6,7 @@ import (
     "fmt"
 	"net/http"
 	"os"
+    "os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -785,6 +786,19 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 			shutdownOnce.Do(func() { close(shutdownCh) })
 		}()
 	})
+    
+	mux.HandleFunc("/api/restart", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		restartRequested.Store(true)
+		w.WriteHeader(http.StatusOK)
+		go func() {
+			time.Sleep(150 * time.Millisecond)
+			shutdownOnce.Do(func() { close(shutdownCh) })
+		}()
+	})
 
 	type BackupRotationStep struct {
 		StepOrder       int    `json:"step_order"`
@@ -1093,4 +1107,26 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func restartSelf(db *sql.DB, engine *PlayerEngine) {
+	fmt.Println("[System] Restarting GoRadio...")
+	globalStreamer.Stop()
+	if engine != nil {
+		engine.Stop()
+	}
+	if db != nil {
+		_, _ = db.Exec(`PRAGMA wal_checkpoint(TRUNCATE);`)
+		_ = db.Close()
+	}
+
+	exe, err := os.Executable()
+	if err == nil {
+		cmd := exec.Command(exe, os.Args[1:]...)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		cmd.Stdin = os.Stdin
+		_ = cmd.Start()
+	}
+	os.Exit(0)
 }
