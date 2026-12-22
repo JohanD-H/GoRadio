@@ -15,4 +15,14 @@
   "player_backend": "ffmpeg",
   "crossfade_sec": 4,
   "output_gain_db": 0
+  "stream_enabled": false,
+  "stream_bitrate": 128,
+  "stream_name": "GoRadio Live",
+  "stream_genre": "Variety",
+  "icecast_enabled": false,
+  "icecast_host": "",
+  "icecast_port": 8000,
+  "icecast_mount": "/stream.mp3",
+  "icecast_user": "source",
+  "icecast_password": ""
 }
