@@ -59,6 +59,30 @@ func startWebServer(db *sql.DB, engine *PlayerEngine, port int, shutdownCh chan 
 		w.WriteHeader(http.StatusOK)
 	})
 
+	mux.HandleFunc("/api/queue/move", func(w http.ResponseWriter, r *http.Request) {
+		idx, _ := strconv.Atoi(r.URL.Query().Get("index"))
+		delta, _ := strconv.Atoi(r.URL.Query().Get("delta"))
+		target := idx + delta
+
+		engine.mu.Lock()
+		if idx >= 0 && idx < len(engine.priorityQueue) && target >= 0 && target < len(engine.priorityQueue) {
+			engine.priorityQueue[idx], engine.priorityQueue[target] = engine.priorityQueue[target], engine.priorityQueue[idx]
+		}
+		engine.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	mux.HandleFunc("/api/queue/remove", func(w http.ResponseWriter, r *http.Request) {
+		idx, _ := strconv.Atoi(r.URL.Query().Get("index"))
+
+		engine.mu.Lock()
+		if idx >= 0 && idx < len(engine.priorityQueue) {
+			engine.priorityQueue = append(engine.priorityQueue[:idx], engine.priorityQueue[idx+1:]...)
+		}
+		engine.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+
 	mux.HandleFunc("/api/tracks", func(w http.ResponseWriter, r *http.Request) {
 		q := "%" + r.URL.Query().Get("q") + "%"
 		catID, _ := strconv.Atoi(r.URL.Query().Get("category_id"))

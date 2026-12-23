@@ -19,6 +19,12 @@ let initialWebPort = 8080;
 
 let cueLoopStopHandler = null;
 
+let cartPages = [];
+let selectedCartPageID = parseInt(localStorage.getItem('goradio_cw_page') || '0') || 0;
+let cartActiveKeys = [];
+let editingCartSlot = 0;
+let cartEditMode = false;
+
 const cueGainNodes = {};
 
 const EQ_LABELS = ['31 Hz', '62 Hz', '125 Hz', '250 Hz', '500 Hz', '1 kHz', '2 kHz', '4 kHz', '8 kHz', '16 kHz'];
@@ -30,6 +36,49 @@ const EQ_PRESETS = {
   treble:    [0, 0, 0, 0, 0, 1.0, 2.5, 4.0, 5.5, 6.0]
 };
 
+// Maps keyboard keys to Cartwall slots 1..24 (two rows of 12 keys)
+const CARTWALL_HOTKEYS = [
+  '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=',
+  'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']'
+];
+
+document.addEventListener('keydown', (e) => {
+  // Ignore modifier combinations (Ctrl+R, Alt+Tab, etc.)
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+
+  // Never trigger while typing in any input, select, or textarea
+  const tag = (e.target?.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+
+  // Only fire when the Cartwall tab is visible and Edit Mode is OFF
+  const cwTab = document.getElementById('tab-cartwall');
+  if (!cwTab || !cwTab.classList.contains('active') || cartEditMode) return;
+
+  // Do not fire if any modal is open
+  const anyModalOpen = ['cw-modal', 'browser-modal', 'event-modal', 'step-modal', 'steps-list-modal', 'scan-modal', 'stream-modal', 'linein-modal', 'cat-modal']
+    .some(id => {
+      const el = document.getElementById(id);
+      return el && el.style.display !== 'none' && el.style.display !== '';
+    });
+  if (anyModalOpen) return;
+
+  const keyIdx = CARTWALL_HOTKEYS.indexOf(e.key.toLowerCase());
+  if (keyIdx !== -1) {
+    e.preventDefault();
+    onCartPadClick(keyIdx + 1);
+  }
+});
+
+function toggleCartEditMode() {
+  cartEditMode = !cartEditMode;
+  const btn = document.getElementById('btn-cw-edit');
+  if (btn) {
+    btn.textContent = cartEditMode ? 'Edit Mode: ON (Done)' : 'Edit Pads: OFF';
+    btn.className = cartEditMode ? 'primary' : '';
+  }
+  renderCartwall();
+}
+
 function renderEQSliders(bands) {
   const wrap = document.getElementById('eq-sliders-wrap');
   if (!wrap) return;
@@ -38,12 +87,16 @@ function renderEQSliders(bands) {
     const v = Number(vals[i] || 0);
     const fmt = (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1)) + ' dB';
     return `
-      <div style="display:flex; flex-direction:column; align-items:center; gap:8px;">
-        <span id="eq-val-${i}" style="font-size:0.78rem; font-variant-numeric:tabular-nums; color:#8ab4f8; font-weight:600;">${fmt}</span>
-        <input id="eq-band-${i}" type="range" min="-12" max="12" step="0.5" value="${v}"
-               style="writing-mode:vertical-lr; direction:rtl; height:150px; width:24px; cursor:pointer;"
-               oninput="onEQSliderInput(${i}, this.value)">
-        <span style="font-size:0.78rem; color:#b0b3b8; font-weight:600;">${lbl}</span>
+      <div style="display:flex; flex-direction:column; align-items:center; gap:8px; width:58px; flex-shrink:0;">
+        <span id="eq-val-${i}" style="font-size:0.78rem; font-variant-numeric:tabular-nums; color:#8ab4f8; font-weight:600; width:100%; text-align:center;">${fmt}</span>
+        <div style="position:relative; height:150px; width:100%; display:flex; align-items:center; justify-content:center;">
+          <div style="position:absolute; left:8px; right:8px; top:50%; height:1px; background:#3b424e; pointer-events:none;"></div>
+          <input id="eq-band-${i}" type="range" min="-12" max="12" step="0.5" value="${v}" list="eq-ticks"
+                 style="writing-mode:vertical-lr; direction:rtl; height:150px; width:24px; cursor:pointer; position:relative; z-index:1; margin:0;"
+                 oninput="onEQSliderInput(${i}, this.value)"
+                 ondblclick="this.value=0; onEQSliderInput(${i}, 0);">
+        </div>
+        <span style="font-size:0.78rem; color:#b0b3b8; font-weight:600; width:100%; text-align:center;">${lbl}</span>
       </div>`;
   }).join('');
 }
@@ -413,7 +466,7 @@ function showTab(name) {
   if (name === 'stats') { loadStats(); }
   if (name === 'tracks') { loadTrackManager(); pollScanStatus(); }
   if (name === 'cartwall') { loadCartwall(); }
-  if (name === 'logs') { loadConsoleLogs(); }
+  if (name === 'logs') { refreshActiveLogView(); }
   if (name === 'equalizer') { loadEqualizer(); }
   if (name === 'settings') { loadSettings(); loadAnnouncements(); }
 }
@@ -512,10 +565,11 @@ async function refreshStatus() {
 
   document.getElementById('np-elapsed').textContent = fmt(el);
   document.getElementById('np-duration').textContent = fmt(dur);
+
   const remEl = document.getElementById('np-remaining');
   remEl.textContent = '-' + fmt(np.remaining_sec);
-  const isEnding = (pct >= 90) || (np.is_playing && np.remaining_sec > 0 && np.remaining_sec <= 15);
-  remEl.style.color = isEnding ? '#ea4335' : '#e4e6eb';
+  const isEnding = np.is_playing && !isPaused && ((pct >= 90) || (np.remaining_sec > 0 && np.remaining_sec <= 15));
+  remEl.classList.toggle('time-ending', isEnding);
 
   const slider = document.getElementById('vol-slider');
   if (!volDragging && document.activeElement !== slider && typeof np.volume === 'number') {
@@ -524,14 +578,28 @@ async function refreshStatus() {
   }
 
   const qBody = document.getElementById('queue-body');
+  const clearQBtn = document.getElementById('btn-clear-queue');
   if (!data.queue || data.queue.length === 0) {
+    if (clearQBtn) clearQBtn.style.display = 'none';
     const emptyMsg = isAutoPlay
       ? 'Queue empty (playing from rotation)'
       : 'Queue empty (Manual Queue Mode — Auto-Play is OFF)';
-    qBody.innerHTML = `<tr><td colspan="4">${emptyMsg}</td></tr>`;
+    qBody.innerHTML = `<tr><td colspan="5">${emptyMsg}</td></tr>`;
   } else {
-    qBody.innerHTML = data.queue.map((item, i) =>
-      `<tr><td>${i + 1}</td><td><span class="badge">${item.category || '-'}</span></td><td>${item.artist}</td><td>${item.title}</td></tr>`
+    if (clearQBtn) clearQBtn.style.display = 'inline-block';
+    const total = data.queue.length;
+    qBody.innerHTML = data.queue.map((item, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td><span class="badge">${escHtml(item.category || '-')}</span></td>
+        <td>${escHtml(item.artist)}</td>
+        <td>${escHtml(item.title)}</td>
+        <td style="text-align:right; white-space:nowrap;">
+          <button type="button" onclick="moveQueueItem(${i}, -1)" ${i === 0 ? 'disabled' : ''} title="Move Up" style="padding:2px 7px;">&uarr;</button>
+          <button type="button" onclick="moveQueueItem(${i}, 1)" ${i === total - 1 ? 'disabled' : ''} title="Move Down" style="padding:2px 7px;">&darr;</button>
+          <button type="button" class="danger" onclick="removeQueueItem(${i})" title="Remove from Queue" style="padding:2px 7px;">&times;</button>
+        </td>
+      </tr>`
     ).join('');
   }
   
@@ -557,19 +625,66 @@ async function loadCategories() {
   ).join('');
 }
 
+let allRotations = [];
+
 async function loadRotations() {
   const res = await fetch('/api/rotations');
-  const rots = await res.json();
-  document.getElementById('rotations-body').innerHTML = (rots || []).map(r => {
+  allRotations = (await res.json()) || [];
+
+  // Populate top toolbar dropdown
+  const sel = document.getElementById('rot-manage-select');
+  if (sel) {
+    const prev = sel.value;
+    sel.innerHTML = allRotations.map(r =>
+      `<option value="${r.id}">${escHtml(r.name)}${r.active ? ' (Active)' : ''}</option>`
+    ).join('');
+    if (prev && allRotations.some(r => String(r.id) === String(prev))) {
+      sel.value = prev;
+    }
+    onManageRotSelect();
+  }
+
+  // Render clean, low-clutter table rows
+  document.getElementById('rotations-body').innerHTML = allRotations.map(r => {
     const safe = r.name.replace(/'/g, "\\'");
-    return `<tr><td>${r.name}</td><td>${r.active ? '<span class="badge">ACTIVE</span>' : '-'}</td>
-     <td>
-       <button onclick="selectRotation(${r.id}, '${safe}')">Edit Steps</button>
-       <button onclick="renameRotation(${r.id}, '${safe}')">Rename</button>
-       <button class="primary" onclick="activateRotation(${r.id})">Set Active</button>
-       <button class="danger" onclick="deleteRotation(${r.id})">Delete</button>
-     </td></tr>`;
+    const rowBg = r.active ? 'background:rgba(26, 115, 232, 0.08);' : '';
+    return `<tr style="${rowBg}">
+      <td style="font-weight:${r.active ? '600' : '400'};">${escHtml(r.name)}</td>
+      <td>${r.active ? '<span class="badge" style="color:#81c995;">ACTIVE</span>' : '<span style="color:#80868b; font-size:0.82rem;">Inactive</span>'}</td>
+      <td style="text-align:right;">
+        <button style="padding:4px 10px;" onclick="selectRotation(${r.id}, '${safe}')">Edit Steps</button>
+      </td>
+    </tr>`;
   }).join('');
+}
+
+function onManageRotSelect() {
+  const sel = document.getElementById('rot-manage-select');
+  if (!sel) return;
+  const rot = allRotations.find(r => String(r.id) === String(sel.value));
+  const actBtn = document.getElementById('btn-rot-activate');
+  const delBtn = document.getElementById('btn-rot-delete');
+  if (actBtn) actBtn.disabled = !rot || !!rot.active;
+  if (delBtn) delBtn.disabled = !rot || !!rot.active || allRotations.length <= 1;
+}
+
+async function activateSelectedRotation() {
+  const id = parseInt(document.getElementById('rot-manage-select')?.value);
+  if (id) await activateRotation(id);
+}
+
+async function renameSelectedRotation() {
+  const id = parseInt(document.getElementById('rot-manage-select')?.value);
+  const rot = allRotations.find(r => r.id === id);
+  if (rot) await renameRotation(rot.id, rot.name);
+}
+
+async function deleteSelectedRotation() {
+  const id = parseInt(document.getElementById('rot-manage-select')?.value);
+  const rot = allRotations.find(r => r.id === id);
+  if (!rot) return;
+  if (!confirm(`Delete rotation "${rot.name}" and all of its steps?`)) return;
+  await deleteRotation(rot.id);
 }
 
 async function createRotation() {
@@ -880,15 +995,70 @@ function renderNextEventCountdown() {
   nextTimeEl.textContent = `${nextEventAtLabel} (${rel})`;
 }
 
+function switchLogView(view) {
+  const isConsole = (view === 'console');
+  document.getElementById('log-panel-console').style.display = isConsole ? 'block' : 'none';
+  document.getElementById('log-panel-events').style.display = isConsole ? 'none' : 'block';
+
+  // Hide console-only controls when viewing Event Logs
+  document.getElementById('log-autoscroll-wrap').style.display = isConsole ? 'inline-flex' : 'none';
+  document.getElementById('btn-log-download').style.display = isConsole ? 'inline-block' : 'none';
+  document.getElementById('btn-log-clear').style.display = isConsole ? 'inline-block' : 'none';
+
+  refreshActiveLogView();
+}
+
+function refreshActiveLogView() {
+  const view = document.getElementById('log-view-select')?.value || 'console';
+  if (view === 'events') {
+    loadEventLogs();
+  } else {
+    loadConsoleLogs();
+  }
+}
+
+async function loadEventLogs() {
+  const res = await fetch('/api/event-logs');
+  const logs = (await res.json()) || [];
+  const tbody = document.getElementById('event-logs-body');
+  if (!tbody) return;
+
+  if (logs.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" style="color:#80868b;">No event executions logged yet.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = logs.map(l => {
+    const color = l.status === 'ERROR' ? '#f28b82' : (l.status === 'OK' ? '#81c995' : '#b0b3b8');
+    return `<tr>
+      <td>${escHtml(l.ran_at)}</td>
+      <td>${escHtml(l.event_name)}</td>
+      <td><span class="badge" style="color:${color};">${escHtml(l.status)}</span></td>
+      <td>${escHtml(l.details || '-')}</td>
+    </tr>`;
+  }).join('');
+}
+
 async function loadEvents() {
   const [evRes, logRes, nextRes] = await Promise.all([
     fetch('/api/events'),
-    fetch('/api/event-logs'),
     fetch('/api/events/next')
   ]);
   currentEvents = (await evRes.json()) || [];
   const logs = (await logRes.json()) || [];
   const nextEv = await nextRes.json();
+
+  // Populate top toolbar event selector
+  const sel = document.getElementById('ev-manage-select');
+  if (sel) {
+    const prev = sel.value;
+    sel.innerHTML = currentEvents.length > 0
+      ? currentEvents.map((e, idx) => `<option value="${idx}">${escHtml(e.name)}${e.enabled ? '' : ' (OFF)'}</option>`).join('')
+      : '<option value="">No events</option>';
+    if (prev !== '' && currentEvents[Number(prev)]) {
+      sel.value = prev;
+    }
+  }
 
   const nextNameEl = document.getElementById('next-ev-name');
   const nextTimeEl = document.getElementById('next-ev-time');
@@ -908,29 +1078,51 @@ async function loadEvents() {
     const paramDisplay = (e.action_type === 'set_output_gain' && e.action_param !== '')
       ? `${e.action_param} dB`
       : (e.action_param || '-');
-    return `<tr>
-      <td>${e.enabled ? '<span class="badge">ON</span>' : '-'}</td>
-      <td><span class="badge">${e.schedule_type}</span> ${e.schedule_value}</td>
-      <td>${e.name}</td>
-      <td>${e.action_type}</td>
-      <td>${paramDisplay}</td>
-      <td>
-        <button onclick="editEvent(${idx})">Edit</button>
-        <button onclick="post('/api/events/run?id=${e.id}'); setTimeout(loadEvents, 800);">Run Now</button>
-        <button class="danger" onclick="deleteEvent(${e.id})">Delete</button>
-      </td>
+    const rowStyle = e.enabled ? 'cursor:pointer;' : 'cursor:pointer; opacity:0.55;';
+    return `<tr style="${rowStyle}" onclick="selectEventRow(${idx})" ondblclick="editEvent(${idx})" title="Click to select, double-click to edit">
+      <td>${e.enabled ? '<span class="badge" style="color:#81c995;">ON</span>' : '<span class="badge">OFF</span>'}</td>
+      <td><span class="badge">${escHtml(e.schedule_type)}</span> ${escHtml(e.schedule_value)}</td>
+      <td style="font-weight:600;">${escHtml(e.name)}</td>
+      <td>${escHtml(e.action_type)}</td>
+      <td style="max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(paramDisplay)}</td>
     </tr>`;
   }).join('');
 
   document.getElementById('event-logs-body').innerHTML = logs.map(l => {
     const color = l.status === 'ERROR' ? '#f28b82' : (l.status === 'OK' ? '#81c995' : '#b0b3b8');
     return `<tr>
-      <td>${l.ran_at}</td>
-      <td>${l.event_name}</td>
-      <td><span class="badge" style="color:${color};">${l.status}</span></td>
-      <td>${l.details || '-'}</td>
+      <td>${escHtml(l.ran_at)}</td>
+      <td>${escHtml(l.event_name)}</td>
+      <td><span class="badge" style="color:${color};">${escHtml(l.status)}</span></td>
+      <td>${escHtml(l.details || '-')}</td>
     </tr>`;
   }).join('');
+}
+
+function selectEventRow(idx) {
+  const sel = document.getElementById('ev-manage-select');
+  if (sel) sel.value = String(idx);
+}
+
+function editSelectedEvent() {
+  const val = document.getElementById('ev-manage-select')?.value;
+  if (val !== '' && val !== undefined) editEvent(Number(val));
+}
+
+async function runSelectedEvent() {
+  const val = document.getElementById('ev-manage-select')?.value;
+  const ev = currentEvents[Number(val)];
+  if (!ev) return;
+  await post('/api/events/run?id=' + ev.id);
+  setTimeout(loadEvents, 800);
+}
+
+async function deleteSelectedEvent() {
+  const val = document.getElementById('ev-manage-select')?.value;
+  const ev = currentEvents[Number(val)];
+  if (!ev) return;
+  if (!confirm(`Delete scheduled event "${ev.name}"?`)) return;
+  await deleteEvent(ev.id);
 }
 
 async function openAddEventModal() {
@@ -1186,7 +1378,7 @@ async function saveEvent() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   });
-  cancelEditEvent();
+  closeEventModal();
   loadEvents();
 }
 
@@ -1201,6 +1393,19 @@ function formatLocalYMD(dateObj) {
   const m = String(dateObj.getMonth() + 1).padStart(2, '0');
   const d = String(dateObj.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function switchStatsView(view) {
+  const isHist = (view === 'history');
+  document.getElementById('stats-panel-history').style.display = isHist ? 'block' : 'none';
+  document.getElementById('stats-panel-top').style.display = isHist ? 'none' : 'block';
+  document.getElementById('stats-hist-filters').style.display = isHist ? 'flex' : 'none';
+  document.getElementById('stats-top-filters').style.display = isHist ? 'none' : 'flex';
+}
+
+function exportActiveStatsCSV() {
+  const view = document.getElementById('stats-view-select')?.value || 'history';
+  exportStatsCSV(view === 'top' ? 'top' : 'history');
 }
 
 function applyHistoryPreset(preset) {
@@ -1345,15 +1550,51 @@ async function loadStats() {
   ).join('');
 }
 
+function openCategoryModal() {
+  populateManageCatSelect();
+  document.getElementById('cat-modal').style.display = 'flex';
+}
+
+function populateManageCatSelect() {
+  const sel = document.getElementById('cat-manage-select');
+  if (!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = allCategories.map(c => `<option value="${c.id}">${escHtml(c.name)}</option>`).join('');
+  if (prev && allCategories.some(c => String(c.id) === String(prev))) {
+    sel.value = prev;
+  }
+  onManageCatSelect();
+}
+
+function onManageCatSelect() {
+  const sel = document.getElementById('cat-manage-select');
+  const delBtn = document.getElementById('btn-del-cat');
+  if (!sel || !delBtn) return;
+  // Prevent deleting default category #1 (Normal)
+  delBtn.disabled = (parseInt(sel.value) <= 1);
+}
+
+async function renameSelectedCategory() {
+  const sel = document.getElementById('cat-manage-select');
+  if (!sel || !sel.value) return;
+  const id = parseInt(sel.value);
+  const currentName = sel.options[sel.selectedIndex]?.text || '';
+  await renameCategory(id, currentName);
+}
+
+async function deleteSelectedCategory() {
+  const sel = document.getElementById('cat-manage-select');
+  if (!sel || !sel.value) return;
+  const id = parseInt(sel.value);
+  const currentName = sel.options[sel.selectedIndex]?.text || '';
+  await deleteCategory(id, currentName);
+}
+
 async function loadTrackManager() {
   const res = await fetch('/api/categories');
   allCategories = (await res.json()) || [];
 
-  document.getElementById('cat-list-bar').innerHTML = allCategories.map(c => {
-    const safe = c.name.replace(/'/g, "\\'");
-    const delBtn = c.id > 1 ? `<button class="danger" style="padding:2px 6px;" onclick="deleteCategory(${c.id}, '${safe}')">x</button>` : '';
-    return `<span class="badge" style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px;">${c.name}<button style="padding:2px 6px;" onclick="renameCategory(${c.id}, '${safe}')">Rename</button>${delBtn}</span>`;
-  }).join('');
+  populateManageCatSelect();
 
   const filter = document.getElementById('mgr-cat-filter');
   const currentVal = filter.value;
@@ -1527,7 +1768,11 @@ async function deleteCategory(id, name) {
 function changePage(delta) {
   const maxPage = Math.max(1, Math.ceil(mgrTotal / mgrLimit));
   const next = mgrPage + delta;
-  if (next >= 1 && next <= maxPage) loadManagedTracks(next);
+  if (next >= 1 && next <= maxPage) {
+    loadManagedTracks(next);
+    const tbl = document.getElementById('mgr-body')?.closest('table');
+    if (tbl) tbl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
 }
 
 async function queueTrackFromManager(id, btn) {
@@ -1558,9 +1803,20 @@ async function loadManagedTracks(page) {
 
   const start = mgrTotal === 0 ? 0 : (mgrPage - 1) * mgrLimit + 1;
   const end = Math.min(mgrPage * mgrLimit, mgrTotal);
-  document.getElementById('mgr-status').textContent = `${start} - ${end} / ${mgrTotal}`;
-  document.getElementById('btn-prev-page').disabled = (mgrPage <= 1);
-  document.getElementById('btn-next-page').disabled = (end >= mgrTotal);
+  const statusText = `${start} - ${end} / ${mgrTotal}`;
+  const isFirstPage = (mgrPage <= 1);
+  const isLastPage = (end >= mgrTotal);
+
+  document.getElementById('mgr-status').textContent = statusText;
+  document.getElementById('btn-prev-page').disabled = isFirstPage;
+  document.getElementById('btn-next-page').disabled = isLastPage;
+
+  const botStatus = document.getElementById('mgr-status-bottom');
+  if (botStatus) {
+    botStatus.textContent = statusText;
+    document.getElementById('btn-prev-page-bottom').disabled = isFirstPage;
+    document.getElementById('btn-next-page-bottom').disabled = isLastPage;
+  }
 
   document.getElementById('mgr-body').innerHTML = tracks.map(t => {
     const opts = allCategories.map(c =>
@@ -1678,14 +1934,6 @@ function pickFile(path) {
   closeBrowser();
 }
 
-function markSettingsDirty() {
-  document.getElementById('cfg-dirty-badge').style.display = 'inline-block';
-}
-
-function markAnnouncementsDirty() {
-  document.getElementById('ann-dirty-badge').style.display = 'inline-block';
-}
-
 async function refreshTTSVoices(selectedVoice) {
   const bin = document.getElementById('cfg-tts-bin').value.trim();
   const res = await fetch('/api/tts/voices?bin=' + encodeURIComponent(bin));
@@ -1765,57 +2013,6 @@ async function loadSettings() {
   //checkRestartNeeded()
 }
 
-async function saveSettings() {
-  const res = await fetch('/api/config');
-  const cfg = await res.json();
-
-  const gainVal = parseFloat(document.getElementById('cfg-gain-db').value);
-  cfg.output_gain_db = isNaN(gainVal) ? 0 : Math.max(0, Math.min(24, gainVal));
-
-  cfg.audio_device = document.getElementById('cfg-device').value.trim();
-  cfg.web_port = parseInt(document.getElementById('cfg-port').value) || 8080;
-  cfg.auto_play = document.getElementById('cfg-autoplay').checked;
-  cfg.split_multi_artists = document.getElementById('cfg-split-artists').checked;
-  cfg.say_time_dir = document.getElementById('cfg-saytime').value.trim() || './SayTime';
-  cfg.tts_bin = document.getElementById('cfg-tts-bin').value.trim();
-  cfg.tts_args = document.getElementById('cfg-tts-args').value.trim();
-  cfg.tts_voice = document.getElementById('cfg-tts-voice').value;
-  cfg.trim_start_silence = document.getElementById('cfg-trim-start').checked;
-  cfg.trim_end_silence = document.getElementById('cfg-trim-end').checked;
-  cfg.silence_threshold_db = parseInt(document.getElementById('cfg-trim-db').value) || -50;
-  cfg.player_backend = document.getElementById('cfg-backend').value || 'ffmpeg';
-  const cfVal = parseFloat(document.getElementById('cfg-crossfade').value);
-  cfg.crossfade_sec = isNaN(cfVal) ? 4 : Math.max(0, Math.min(15, cfVal));
-
-  // Live Streaming & Icecast / Shoutcast fields
-  cfg.stream_enabled = document.getElementById('cfg-stream-enabled').checked;
-  cfg.stream_bitrate = parseInt(document.getElementById('cfg-stream-bitrate').value) || 128;
-  cfg.stream_name = document.getElementById('cfg-station-name').value.trim();
-  cfg.stream_genre = document.getElementById('cfg-station-genre').value.trim();
-  cfg.icecast_enabled = document.getElementById('cfg-icecast-enabled').checked;
-  cfg.icecast_host = document.getElementById('cfg-icecast-host').value.trim();
-  cfg.icecast_port = parseInt(document.getElementById('cfg-icecast-port').value) || 8000;
-  cfg.icecast_mount = document.getElementById('cfg-icecast-mount').value.trim() || '/stream.mp3';
-  cfg.icecast_user = document.getElementById('cfg-icecast-user').value.trim() || 'source';
-  cfg.icecast_password = document.getElementById('cfg-icecast-pass').value;
-
-  isAutoPlay = !!cfg.auto_play;
-  renderAutoPlayButton();
-
-  await post('/api/config', cfg);
-  
-  const needsRestart = (cfg.audio_device !== initialAudioDevice) || (cfg.web_port !== initialWebPort);
-  const restartBadge = document.getElementById('cfg-restart-badge');
-  const restartBtn = document.getElementById('btn-restart');
-  if (needsRestart) {
-    restartBadge.style.display = 'inline-block';
-    restartBtn.classList.add('primary');
-  }
-
-  document.getElementById('cfg-dirty-badge').style.display = 'none';
-  alert('Station settings saved to config.json');
-  checkRestartNeeded()
-}
 
 async function testTTS() {
   const res = await fetch('/api/tts/test', {
@@ -1830,48 +2027,6 @@ async function testTTS() {
   });
   if (!res.ok) alert('TTS Error: ' + await res.text());
 }
-
-async function loadAnnouncements() {
-  const res = await fetch('/api/announcements');
-  const a = await res.json();
-  document.getElementById('ann-enabled').checked = !!a.enabled;
-  document.getElementById('ann-sel-mode').value = a.selection_mode || 'random';
-  document.getElementById('ann-play-mode').value = a.playback_mode || 'overlay';
-  document.getElementById('ann-duck').value = a.duck_volume || 25;
-  document.getElementById('ann-pre-n').value = a.pre_every_n ?? 3;
-  document.getElementById('ann-post-n').value = a.post_every_n ?? 5;
-  document.getElementById('ann-post-all').checked = a.post_list_all !== false;
-  document.getElementById('ann-cats').value = (a.categories || []).join(', ');
-  document.getElementById('ann-pre-list').value = (a.pre || []).join('\n');
-  document.getElementById('ann-post-list').value = (a.post || []).join('\n');
-  document.getElementById('ann-dirty-badge').style.display = 'none';
-}
-
-async function saveAnnouncements() {
-  const cats = document.getElementById('ann-cats').value.split(',').map(s => s.trim()).filter(Boolean);
-  const pre = document.getElementById('ann-pre-list').value.split('\n').map(s => s.trim()).filter(Boolean);
-  const postLines = document.getElementById('ann-post-list').value.split('\n').map(s => s.trim()).filter(Boolean);
-
-  await post('/api/announcements', {
-    enabled: document.getElementById('ann-enabled').checked,
-    selection_mode: document.getElementById('ann-sel-mode').value,
-    playback_mode: document.getElementById('ann-play-mode').value,
-    duck_volume: parseInt(document.getElementById('ann-duck').value) || 25,
-    categories: cats,
-    pre_every_n: parseInt(document.getElementById('ann-pre-n').value) || 0,
-    post_every_n: parseInt(document.getElementById('ann-post-n').value) || 0,
-    post_list_all: document.getElementById('ann-post-all').checked,
-    pre: pre,
-    post: postLines
-  });
-  document.getElementById('ann-dirty-badge').style.display = 'none';
-  alert('Announcements saved to announcements.json');
-}
-
-let cartPages = [];
-let selectedCartPageID = parseInt(localStorage.getItem('goradio_cw_page') || '0') || 0;
-let cartActiveKeys = [];
-let editingCartSlot = 0;
 
 function getCurrentCartPage() {
   if (!cartPages.length) return null;
@@ -1960,7 +2115,7 @@ function renderCartwall() {
   const grid = document.getElementById('cartwall-grid');
   const cur = getCurrentCartPage();
   if (!grid || !cur) return;
-  const editMode = document.getElementById('cw-edit-mode')?.checked;
+  const editMode = cartEditMode;
 
   grid.innerHTML = (cur.pads || []).map(p => {
     const isEmpty = !p.label && !p.action_param && !p.action_type;
@@ -1971,7 +2126,7 @@ function renderCartwall() {
     let badge = p.action_type || 'EMPTY';
     if (isActive) {
       badge = 'PLAYING';
-    } else if (p.loop && p.action_type === 'play_audio') {
+    } else if (p.loop && (p.action_type === 'play_audio' || p.action_type === 'play_audio_solo')) {
       badge = 'LOOP';
     } else if (p.action_type === 'set_volume' && p.action_param !== '') {
       badge = `VOL ${p.action_param}%`;
@@ -1983,11 +2138,27 @@ function renderCartwall() {
       badge = 'LINE-IN';
     }
 
+    const hasCue = (p.action_type === 'play_audio' || p.action_type === 'play_audio_solo') && (p.start_sec > 0 || p.end_sec > 0);
+    let cueBadge = '';
+    if (hasCue) {
+      const s = p.start_sec > 0 ? `${Number(p.start_sec).toFixed(1)}s` : '0s';
+      const e = p.end_sec > 0 ? `${Number(p.end_sec).toFixed(1)}s` : 'end';
+      cueBadge = `<span style="background:rgba(0,0,0,0.42); padding:2px 5px; border-radius:4px; font-size:0.68rem; color:#fde293; font-variant-numeric:tabular-nums;">&#9986; ${s}&ndash;${e}</span>`;
+    }
+
+    const hotkey = CARTWALL_HOTKEYS[p.slot - 1];
+    const keyHint = hotkey
+      ? `<span style="background:rgba(255,255,255,0.12); padding:1px 5px; border-radius:3px; font-family:monospace; font-size:0.68rem; margin-left:4px;">${hotkey.toUpperCase()}</span>`
+      : '';
+
     return `<button type="button" onclick="onCartPadClick(${p.slot})"
       style="background:${bg}; border:${border}; border-radius:8px; padding:14px 12px; min-height:86px; text-align:left; display:flex; flex-direction:column; justify-content:space-between; cursor:pointer; color:#fff; box-shadow:${isActive ? '0 0 12px rgba(129,201,149,0.45)' : 'none'};">
-      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.72rem; opacity:0.85;">
-        <span>#${p.slot}</span>
-        <span style="background:rgba(0,0,0,0.35); padding:2px 6px; border-radius:4px; text-transform:uppercase;">${editMode ? 'EDIT' : badge}</span>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; font-size:0.72rem; opacity:0.9;">
+        <span>#${p.slot}${keyHint}</span>
+        <div style="display:flex; align-items:center; gap:4px;">
+          ${cueBadge}
+          <span style="background:rgba(0,0,0,0.35); padding:2px 6px; border-radius:4px; text-transform:uppercase;">${editMode ? 'EDIT' : badge}</span>
+        </div>
       </div>
       <div style="font-size:1rem; font-weight:700; margin-top:8px; word-break:break-word;">
         ${escHtml(p.label || (editMode ? '+ Configure Pad' : 'Empty'))}
@@ -1996,10 +2167,11 @@ function renderCartwall() {
   }).join('');
 }
 
+
 async function onCartPadClick(slot) {
   const cur = getCurrentCartPage();
   if (!cur) return;
-  const editMode = document.getElementById('cw-edit-mode')?.checked;
+  const editMode = cartEditMode;
   const pad = (cur.pads || []).find(p => p.slot === slot);
   if (editMode || (!pad.label && !pad.action_param && !pad.action_type)) {
     openCartPadModal(slot);
@@ -2033,6 +2205,13 @@ async function openCartPadModal(slot) {
   document.getElementById('cw-color').value = (pad.color && pad.color !== '#262b33') ? pad.color : '#1a73e8';
   document.getElementById('cw-action-type').value = pad.action_type || 'play_audio';
   document.getElementById('cw-loop').checked = !!pad.loop;
+
+  // Populate top-level cue points directly from pad.start_sec / pad.end_sec
+  document.getElementById('cw-start-sec').value = pad.start_sec > 0 ? pad.start_sec : '';
+  document.getElementById('cw-end-sec').value = pad.end_sec > 0 ? pad.end_sec : '';
+  const speedSel = document.getElementById('cw-cue-speed');
+  if (speedSel) speedSel.value = '1';
+  setCueSpeed('cw', '1');
 
   await updateCartPadFormUI();
 
@@ -2097,6 +2276,10 @@ async function saveCartPad() {
     param = document.getElementById('cw-param-text').value.trim();
   }
 
+  const isCueAction = (at === 'play_audio' || at === 'play_audio_solo');
+  const startSec = isCueAction ? (parseFloat(document.getElementById('cw-start-sec').value) || 0) : 0;
+  const endSec = isCueAction ? (parseFloat(document.getElementById('cw-end-sec').value) || 0) : 0;
+
   const res = await fetch('/api/cartwall', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2108,7 +2291,9 @@ async function saveCartPad() {
         color: document.getElementById('cw-color').value,
         action_type: at,
         action_param: param,
-        loop: document.getElementById('cw-loop').checked
+        loop: document.getElementById('cw-loop').checked,
+        start_sec: startSec,
+        end_sec: endSec
       }
     })
   });
@@ -2126,7 +2311,7 @@ async function clearCartPad() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       page_id: cur.id,
-      pad: { slot: editingCartSlot, label: '', color: '#262b33', action_type: '', action_param: '', loop: false }
+      pad: { slot: editingCartSlot, label: '', color: '#262b33', action_type: '', action_param: '', loop: false, start_sec: 0, end_sec: 0 }
     })
   });
   const data = await res.json();
@@ -2214,9 +2399,145 @@ function closeCartPadModal() {
   }
 }
 
+function markSettingsDirty() {
+  const badge = document.getElementById('cfg-dirty-badge');
+  if (badge) badge.style.display = 'inline-block';
+}
+
+async function saveAllSettings() {
+  await saveSettings(true);
+  await saveAnnouncements(true);
+  document.getElementById('cfg-dirty-badge').style.display = 'none';
+  alert('All station, streaming, and announcement settings saved!');
+}
+
+async function saveSettings(silent = false) {
+  const res = await fetch('/api/config');
+  const cfg = await res.json();
+
+  const gainVal = parseFloat(document.getElementById('cfg-gain-db').value);
+  cfg.output_gain_db = isNaN(gainVal) ? 0 : Math.max(0, Math.min(24, gainVal));
+
+  cfg.audio_device = document.getElementById('cfg-device').value.trim();
+  cfg.web_port = parseInt(document.getElementById('cfg-port').value) || 8080;
+  cfg.auto_play = document.getElementById('cfg-autoplay').checked;
+  cfg.split_multi_artists = document.getElementById('cfg-split-artists').checked;
+  cfg.say_time_dir = document.getElementById('cfg-saytime').value.trim() || './SayTime';
+  cfg.tts_bin = document.getElementById('cfg-tts-bin').value.trim();
+  cfg.tts_args = document.getElementById('cfg-tts-args').value.trim();
+  cfg.tts_voice = document.getElementById('cfg-tts-voice').value;
+  cfg.trim_start_silence = document.getElementById('cfg-trim-start').checked;
+  cfg.trim_end_silence = document.getElementById('cfg-trim-end').checked;
+  cfg.silence_threshold_db = parseInt(document.getElementById('cfg-trim-db').value) || -50;
+  cfg.player_backend = document.getElementById('cfg-backend').value || 'ffmpeg';
+  const cfVal = parseFloat(document.getElementById('cfg-crossfade').value);
+  cfg.crossfade_sec = isNaN(cfVal) ? 4 : Math.max(0, Math.min(15, cfVal));
+
+  // Live Streaming & Icecast / Shoutcast fields
+  cfg.stream_enabled = document.getElementById('cfg-stream-enabled').checked;
+  cfg.stream_bitrate = parseInt(document.getElementById('cfg-stream-bitrate').value) || 128;
+  cfg.stream_name = document.getElementById('cfg-station-name').value.trim();
+  cfg.stream_genre = document.getElementById('cfg-station-genre').value.trim();
+  cfg.icecast_enabled = document.getElementById('cfg-icecast-enabled').checked;
+  cfg.icecast_host = document.getElementById('cfg-icecast-host').value.trim();
+  cfg.icecast_port = parseInt(document.getElementById('cfg-icecast-port').value) || 8000;
+  cfg.icecast_mount = document.getElementById('cfg-icecast-mount').value.trim() || '/stream.mp3';
+  cfg.icecast_user = document.getElementById('cfg-icecast-user').value.trim() || 'source';
+  cfg.icecast_password = document.getElementById('cfg-icecast-pass').value;
+
+  isAutoPlay = !!cfg.auto_play;
+  renderAutoPlayButton();
+
+  await post('/api/config', cfg);
+  document.getElementById('cfg-dirty-badge').style.display = 'none';
+  checkRestartNeeded();
+  if (!silent) alert('Station settings saved to config.json');
+}
+
+async function loadAnnouncements() {
+  const res = await fetch('/api/announcements');
+  const a = await res.json();
+  document.getElementById('ann-enabled').checked = !!a.enabled;
+  document.getElementById('ann-sel-mode').value = a.selection_mode || 'random';
+  document.getElementById('ann-play-mode').value = a.playback_mode || 'overlay';
+  document.getElementById('ann-duck').value = a.duck_volume || 25;
+  document.getElementById('ann-pre-n').value = a.pre_every_n ?? 3;
+  document.getElementById('ann-post-n').value = a.post_every_n ?? 5;
+  document.getElementById('ann-post-all').checked = a.post_list_all !== false;
+  document.getElementById('ann-cats').value = (a.categories || []).join(', ');
+  document.getElementById('ann-pre-list').value = (a.pre || []).join('\n');
+  document.getElementById('ann-post-list').value = (a.post || []).join('\n');
+  document.getElementById('cfg-dirty-badge').style.display = 'none';
+}
+
+async function saveAnnouncements(silent = false) {
+  const cats = document.getElementById('ann-cats').value.split(',').map(s => s.trim()).filter(Boolean);
+  const pre = document.getElementById('ann-pre-list').value.split('\n').map(s => s.trim()).filter(Boolean);
+  const postLines = document.getElementById('ann-post-list').value.split('\n').map(s => s.trim()).filter(Boolean);
+
+  await post('/api/announcements', {
+    enabled: document.getElementById('ann-enabled').checked,
+    selection_mode: document.getElementById('ann-sel-mode').value,
+    playback_mode: document.getElementById('ann-play-mode').value,
+    duck_volume: parseInt(document.getElementById('ann-duck').value) || 25,
+    categories: cats,
+    pre_every_n: parseInt(document.getElementById('ann-pre-n').value) || 0,
+    post_every_n: parseInt(document.getElementById('ann-post-n').value) || 0,
+    post_list_all: document.getElementById('ann-post-all').checked,
+    pre: pre,
+    post: postLines
+  });
+  document.getElementById('cfg-dirty-badge').style.display = 'none';
+  if (!silent) alert('Announcements saved to announcements.json');
+}
+
+async function moveQueueItem(index, delta) {
+  await post(`/api/queue/move?index=${index}&delta=${delta}`);
+}
+
+async function removeQueueItem(index) {
+  await post(`/api/queue/remove?index=${index}`);
+}
+
+async function clearPriorityQueue() {
+  if (!confirm('Clear all tracks from the Priority Queue?')) return;
+  await post('/api/queue/clear');
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+
+  const isVisible = (id) => {
+    const el = document.getElementById(id);
+    return el && el.style.display !== 'none' && el.style.display !== '';
+  };
+
+  // 1. Top-most nested modals first (File/Folder Browser & Step Editor)
+  if (isVisible('browser-modal')) {
+    closeBrowser();
+  } else if (isVisible('step-modal')) {
+    closeStepModal();
+  } else if (isVisible('steps-list-modal')) {
+    closeStepsListModal();
+  } else if (isVisible('event-modal')) {
+    closeEventModal();
+  } else if (isVisible('cw-modal')) {
+    closeCartPadModal();
+  } else if (isVisible('scan-modal')) {
+    document.getElementById('scan-modal').style.display = 'none';
+  } else if (isVisible('stream-modal')) {
+    document.getElementById('stream-modal').style.display = 'none';
+  } else if (isVisible('linein-modal')) {
+    document.getElementById('linein-modal').style.display = 'none';
+  } else if (isVisible('cat-modal')) {
+    document.getElementById('cat-modal').style.display = 'none';
+  }
+});
+
 setInterval(refreshStatus, 1000);
 setInterval(() => {
-  if (document.getElementById('tab-logs')?.classList.contains('active')) {
+  if (document.getElementById('tab-logs')?.classList.contains('active') &&
+      (document.getElementById('log-view-select')?.value || 'console') === 'console') {
     loadConsoleLogs();
   }
 }, 2000);

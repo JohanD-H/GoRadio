@@ -5,9 +5,39 @@ body { font-family: system-ui, sans-serif; background: #121417; color: #e4e6eb; 
   z-index: 100;
   background: #121417; /* match your page background */
   padding: 12px 0;
+  margin-bottom: 16px;
   border-bottom: 1px solid #2c2f33;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.nav button { background: #1c1f24; border: 1px solid #2d323b; padding: 8px 16px; font-weight: 600; }
+
+.settings-toolbar {
+  position: sticky;
+  top: 58px; /* Locks directly under your .nav bar */
+  z-index: 90;
+  background: #1c1f24;
+  border: 1px solid #2d323b;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.nav button {
+  background: #1c1f24;
+  border: 1px solid #2d323b;
+  padding: 7px 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .nav button.active { background: #1a73e8; border-color: #1a73e8; }
 .tab { display: none; }
 .tab.active { display: block; }
@@ -36,5 +66,20 @@ input[type="search"]::-webkit-search-cancel-button {
 }
 textarea { background: #121417; color: #fff; border: 1px solid #3b424e; padding: 7px 10px; border-radius: 5px; width: 100%; box-sizing: border-box; font-family: inherit; }
 table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.92rem; }
-td, th { text-align: left; padding: 8px; border-bottom: 1px solid #2d323b; }
+td, th {
+  text-align: left;
+  padding: 5px 8px;
+  border-bottom: 1px solid #2d323b;
+}
 .row-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
+
+@keyframes urgent-flash {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.28; }
+}
+
+.time-ending {
+  color: #ea4335 !important;
+  font-weight: 700;
+  animation: urgent-flash 1s ease-in-out infinite;
+}

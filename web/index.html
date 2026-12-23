@@ -71,28 +71,57 @@
 
   </div>
 
+  <!-- SECOND CARD IN #tab-live: UPCOMING PRIORITY QUEUE -->
   <div class="card">
     <h2>Upcoming Priority Queue</h2>
     <table>
-      <thead><tr><th>#</th><th>Category</th><th>Artist</th><th>Title</th></tr></thead>
-      <tbody id="queue-body"><tr><td colspan="4">Queue empty (playing from rotation)</td></tr></tbody>
+      <thead>
+        <tr>
+          <th style="width:36px;">#</th>
+          <th style="width:120px;">Category</th>
+          <th>Artist</th>
+          <th>Title</th>
+          <th style="width:110px; text-align:right;">Manage</th>
+        </tr>
+      </thead>
+      <tbody id="queue-body"><tr><td colspan="5">Queue empty (playing from rotation)</td></tr></tbody>
     </table>
   </div>
+
 </div>
 
 <!-- TAB 2: ROTATIONS -->
 <div id="tab-rotations" class="tab">
-  <div class="card">
-    <h2>Rotations</h2>
-    <div class="row-form">
-      <input id="new-rot-name" type="text" placeholder="New rotation name (e.g. Daytime)">
-      <button class="primary" onclick="createRotation()">Create Rotation</button>
+
+  <!-- MATCHING ACTION BAR -->
+  <div class="settings-toolbar">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <input id="new-rot-name" type="text" placeholder="New rotation name..." style="width:190px; margin-right:0;">
+      <button class="primary" type="button" onclick="createRotation()">+ Create</button>
     </div>
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <select id="rot-manage-select" onchange="onManageRotSelect()" style="min-width:180px; margin-right:0;"></select>
+      <button id="btn-rot-activate" class="primary" type="button" onclick="activateSelectedRotation()">Set Active</button>
+      <button type="button" onclick="renameSelectedRotation()">Rename</button>
+      <button id="btn-rot-delete" class="danger" type="button" onclick="deleteSelectedRotation()">Delete</button>
+    </div>
+  </div>
+
+  <!-- ROTATIONS TABLE CARD -->
+  <div class="card">
+    <h2 style="margin-bottom:8px;">Station Rotations</h2>
     <table>
-      <thead><tr><th>Name</th><th>Status</th><th>Actions</th></tr></thead>
+      <thead>
+        <tr>
+          <th>Rotation Name</th>
+          <th style="width:110px;">Status</th>
+          <th style="width:120px; text-align:right;">Steps</th>
+        </tr>
+      </thead>
       <tbody id="rotations-body"></tbody>
     </table>
   </div>
+
 </div>
 
 <!-- ROTATION STEPS LIST MODAL -->
@@ -190,43 +219,41 @@
 
 <!-- TAB 3: EVENTS -->
 <div id="tab-events" class="tab">
-  <div class="card">
-    
-    <div class="card" style="padding:12px 16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-      <div>
-        <span style="font-size:0.82rem; text-transform:uppercase; letter-spacing:0.5px; color:#8ab4f8; font-weight:700;">Next Scheduled Event:</span>
-        <strong id="next-ev-name" style="margin-left:6px; color:#fff;">None scheduled</strong>
-      </div>
-      <div id="next-ev-time" style="font-size:0.92rem; color:#81c995; font-weight:600;">-</div>
-    </div>
 
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <h2 style="margin:0;">Scheduled Events</h2>
-      <button class="primary" onclick="openAddEventModal()">+ Add Event</button>
+  <!-- MATCHING ACTION BAR -->
+  <div class="settings-toolbar">
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <button class="primary" type="button" onclick="openAddEventModal()">+ Add Event</button>
+      <div style="font-size:0.85rem; color:#b0b3b8;">
+        Next: <strong id="next-ev-name" style="color:#e4e6eb;">-</strong>
+        <span id="next-ev-time" class="badge" style="margin-left:4px;">-</span>
+      </div>
     </div>
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <select id="ev-manage-select" style="min-width:190px; margin-right:0;"></select>
+      <button type="button" onclick="editSelectedEvent()">Edit</button>
+      <button type="button" onclick="runSelectedEvent()">Run Now</button>
+      <button class="danger" type="button" onclick="deleteSelectedEvent()">Delete</button>
+    </div>
+  </div>
+
+  <!-- SCHEDULED EVENTS TABLE CARD -->
+  <div class="card">
+    <h2 style="margin-bottom:8px;">Scheduled Events</h2>
     <table>
       <thead>
         <tr>
-          <th>Status</th><th>Schedule</th><th>Event Name</th>
-          <th>Action</th><th>Parameter</th><th>Actions</th>
+          <th style="width:60px;">State</th>
+          <th>Schedule</th>
+          <th>Event Name</th>
+          <th>Action</th>
+          <th>Details</th>
         </tr>
       </thead>
       <tbody id="events-body"></tbody>
     </table>
   </div>
 
-  <div class="card">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <h2 style="margin:0;">Recent Event Logs</h2>
-      <button type="button" onclick="loadEvents()">Refresh</button>
-    </div>
-    <table>
-      <thead>
-        <tr><th>Time</th><th>Event</th><th>Status</th><th>Details</th></tr>
-      </thead>
-      <tbody id="event-logs-body"></tbody>
-    </table>
-  </div>
 </div>
 
 <!-- EVENT EDITOR MODAL -->
@@ -379,160 +406,287 @@
   </div>
 </div>
 
-<!-- TAB 4: HISTORY & TOP -->
+<!-- TAB 4: HISTORY & TOP TRACKS -->
 <div id="tab-stats" class="tab">
-  <div class="card">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-      <h2 style="margin:0;">Recently Played</h2>
-      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        <select id="hist-range" onchange="applyHistoryPreset(this.value)">
-          <option value="all" selected>All Time</option>
+
+  <!-- MATCHING ACTION BAR -->
+  <div class="settings-toolbar">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <select id="stats-view-select" onchange="switchStatsView(this.value)" style="min-width:165px; margin-right:0;">
+        <option value="history">Play History</option>
+        <option value="top">Top Played Tracks</option>
+      </select>
+
+      <!-- History-only filters -->
+      <div id="stats-hist-filters" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+        <select id="hist-range" onchange="applyHistoryPreset(this.value)" style="margin-right:0;">
+          <option value="all">All Time</option>
           <option value="today">Today</option>
           <option value="7d">Last 7 Days</option>
           <option value="30d">Last 30 Days</option>
           <option value="custom">Custom Range</option>
         </select>
-        <input id="hist-start" type="date" onchange="onHistoryDateChange()" title="From date">
-        <input id="hist-end" type="date" onchange="onHistoryDateChange()" title="To date">
-        <select id="hist-cat" onchange="loadStats()">
-          <option value="0">All Categories</option>
+        <input id="hist-start" type="date" onchange="onHistoryDateChange()" style="background:#121417; color:#fff; border:1px solid #3b424e; padding:6px 8px; border-radius:5px;">
+        <input id="hist-end" type="date" onchange="onHistoryDateChange()" style="background:#121417; color:#fff; border:1px solid #3b424e; padding:6px 8px; border-radius:5px;">
+        <select id="hist-cat" onchange="loadStats()" style="margin-right:0;"></select>
+        <select id="hist-limit" onchange="loadStats()" style="margin-right:0;">
+          <option value="50">50</option>
+          <option value="100">100</option>
+          <option value="250">250</option>
+          <option value="500">500</option>
         </select>
-        <select id="hist-limit" onchange="loadStats()">
-          <option value="25">Last 25</option>
-          <option value="50" selected>Last 50</option>
-          <option value="100">Last 100</option>
-          <option value="250">Last 250</option>
-          <option value="500">Last 500</option>
-          <option value="1000">Last 1000</option>
-          <option value="5000">Last 5000</option>
+      </div>
+
+      <!-- Top Tracks-only filters -->
+      <div id="stats-top-filters" style="display:none; align-items:center; gap:6px; flex-wrap:wrap;">
+        <select id="top-cat" onchange="loadStats()" style="margin-right:0;"></select>
+        <select id="top-limit" onchange="loadStats()" style="margin-right:0;">
+          <option value="50">Top 50</option>
+          <option value="100">Top 100</option>
+          <option value="250">Top 250</option>
         </select>
-        <button type="button" onclick="loadStats()">Refresh</button>
-        <button type="button" onclick="exportStatsCSV('history')">Export .csv</button>
       </div>
     </div>
+
+    <div style="display:flex; align-items:center; gap:8px;">
+      <button type="button" onclick="loadStats()">Refresh</button>
+      <button class="primary" type="button" onclick="exportActiveStatsCSV()">Export CSV</button>
+    </div>
+  </div>
+
+  <!-- PANEL 1: PLAY HISTORY -->
+  <div id="stats-panel-history" class="card">
+    <h2 style="margin-bottom:8px;">Recent Play History</h2>
     <table>
-      <thead><tr><th>Time</th><th>Category</th><th>Artist</th><th>Title</th></tr></thead>
+      <thead>
+        <tr>
+          <th style="width:170px;">Played At</th>
+          <th style="width:130px;">Category</th>
+          <th>Artist</th>
+          <th>Title</th>
+        </tr>
+      </thead>
       <tbody id="history-body"></tbody>
     </table>
   </div>
 
-  <div class="card">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-      <h2 style="margin:0;">Most Played Tracks</h2>
-      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        <select id="top-cat" onchange="loadStats()">
-          <option value="0">All Categories</option>
-        </select>
-        <select id="top-limit" onchange="loadStats()">
-          <option value="25">Top 25</option>
-          <option value="50" selected>Top 50</option>
-          <option value="100">Top 100</option>
-          <option value="250">Top 250</option>
-          <option value="500">Top 500</option>
-        </select>
-        <button type="button" onclick="loadStats()">Refresh</button>
-        <button type="button" onclick="exportStatsCSV('top')">Export .csv</button>
-      </div>
-    </div>
-    <table>
-      <thead><tr><th>Plays</th><th>Category</th><th>Artist</th><th>Title</th></tr></thead>
-      <tbody id="top-body"></tbody>
-    </table>
-  </div>
-</div>
-
-<!-- TAB 5: TRACK MANAGER -->
-<div id="tab-tracks" class="tab">
-  <div class="card">
-    <h2>Scan Music Folder <span id="scan-badge" class="badge" style="display:none;color:#fbbc04;">SCANNING...</span></h2>
-    <div class="row-form">
-      <input id="scan-dir" type="text" style="width:280px;" placeholder="Folder path (e.g. C:/Music/Jingle)">
-      <button type="button" onclick="openBrowser('scan-dir', true)">Browse...</button>
-      <select id="scan-cat-select" onchange="toggleScanNewCat()">
-        <option value="">Auto-detect from subfolder</option>
-        <option value="__new__">+ New Category...</option>
-      </select>
-      <input id="scan-cat-new" type="text" style="display:none; width:150px;" placeholder="New category name">
-      <label><input id="scan-clean" type="checkbox"> Clean Missing First</label>
-      <button id="btn-scan" class="primary" onclick="startWebScan()">Start Scan</button>
-    </div>
-  </div>
-
-  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px;">
-    <input type="text" id="stream-url" placeholder="Stream URL (https://example.com)" style="min-width:260px;">
-    <input type="text" id="stream-title" placeholder="Stream Title (e.g. Hourly News Feed)" style="min-width:190px;">
-    <select id="stream-cat-select" onchange="toggleStreamNewCat()"></select>
-    <input type="text" id="stream-cat-new" placeholder="New Category Name" style="display:none; width:160px;">
-    <input type="number" id="stream-dur" value="1800" min="5" placeholder="Duration (sec)" style="width:130px;">
-    <button class="primary" onclick="addStreamToCategory()">+ Add Stream URL</button>
-  </div>
-  
-  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:8px;">
-    <select id="linein-dev-select" style="min-width:260px;">
-      <option value="default">Default OS Microphone / Line-In</option>
-    </select>
-    <input type="text" id="linein-title" placeholder="Label (e.g. Studio Mic / News Feed)" style="min-width:190px;">
-    <select id="linein-cat-select" onchange="toggleLineInNewCat()"></select>
-    <input type="text" id="linein-cat-new" placeholder="New Category Name" style="display:none; width:160px;">
-    <input type="number" id="linein-dur" value="300" min="5" placeholder="Duration (sec)" style="width:130px;">
-    <button class="primary" onclick="addLineInToCategory()">+ Add Line-In</button>
-  </div>
-
-  <div class="card">
-    <h2>Categories &amp; Track Manager</h2>
-    <div class="row-form">
-      <input id="new-cat-name" type="text" placeholder="New category (e.g. Jingles)">
-      <button onclick="createCategory()">Add Category</button>
-    </div>
-    <div id="cat-list-bar" class="row-form" style="gap: 8px;"></div>
-    <div class="row-form">
-      <input id="mgr-search" type="search" placeholder="Filter artist/title..." oninput="loadManagedTracks(1)">
-      <select id="mgr-cat-filter" onchange="loadManagedTracks(1)">
-        <option value="0">All Categories</option>
-      </select>
-      <span style="margin-left:auto;">Bulk Move To:</span>
-      <select id="bulk-cat-target"></select>
-      <button class="primary" onclick="bulkMoveTracks()">Move Selected</button>
-    </div>
-    <div class="row-form" style="justify-content: space-between; margin-top: 8px;">
-      <span id="mgr-status" class="badge">0 - 0 / 0</span>
-      <div>
-        <button id="btn-prev-page" onclick="changePage(-1)">&laquo; Prev</button>
-        <button id="btn-next-page" onclick="changePage(1)">Next &raquo;</button>
-      </div>
-    </div>
+  <!-- PANEL 2: TOP TRACKS -->
+  <div id="stats-panel-top" class="card" style="display:none;">
+    <h2 style="margin-bottom:8px;">Most Played Tracks</h2>
     <table>
       <thead>
         <tr>
-          <th style="width:30px;"><input type="checkbox" id="select-all-tracks" onclick="toggleSelectAll(this)"></th>
-          <th>Artist</th><th>Title</th><th>Category</th><th>Enabled</th><th>Plays</th><th>Action</th>
+          <th style="width:80px;">Plays</th>
+          <th style="width:130px;">Category</th>
+          <th>Artist</th>
+          <th>Title</th>
+        </tr>
+      </thead>
+      <tbody id="top-body"></tbody>
+    </table>
+  </div>
+
+</div>
+
+<!-- TAB 5: TRACKS -->
+<div id="tab-tracks" class="tab">
+
+  <!-- TOP ACTION BAR (Library Inputs & Categories) -->
+  <div class="settings-toolbar">
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <button class="primary" type="button" onclick="document.getElementById('scan-modal').style.display='flex'">+ Scan Music Folder</button>
+      <button type="button" onclick="document.getElementById('stream-modal').style.display='flex'">+ Add Stream URL</button>
+      <button type="button" onclick="document.getElementById('linein-modal').style.display='flex'">+ Add Line-In</button>
+      <span id="scan-badge" class="badge" style="display:none; color:#fbbc04;">Scanning library...</span>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <button type="button" onclick="openCategoryModal()">Manage Categories</button>
+    </div>
+  </div>
+
+  <!-- TRACK MANAGER CARD -->
+  <div class="card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+      <h2 style="margin:0;">Track Library</h2>
+      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+        <span style="font-size:0.85rem; color:#b0b3b8;">Bulk Move:</span>
+        <select id="bulk-cat-target" style="margin-right:0;"></select>
+        <button class="primary" type="button" onclick="bulkMoveTracks()">Move Selected</button>
+      </div>
+    </div>
+
+    <!-- Search, Category Filter & Table Pagination -->
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid #2d323b;">
+      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+        <input id="mgr-search" type="search" placeholder="Filter artist or title..." oninput="loadManagedTracks(1)" style="width:220px; margin-right:0;">
+        <select id="mgr-cat-filter" onchange="loadManagedTracks(1)" style="margin-right:0;"></select>
+      </div>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <span id="mgr-status" class="badge">0 - 0 / 0</span>
+        <button id="btn-prev-page" type="button" onclick="changePage(-1)">&laquo; Prev</button>
+        <button id="btn-next-page" type="button" onclick="changePage(1)">Next &raquo;</button>
+      </div>
+    </div>
+
+    <!-- Track Table -->
+    <table>
+      <thead>
+        <tr>
+          <th style="width:28px;"><input id="select-all-tracks" type="checkbox" onclick="toggleSelectAll(this)"></th>
+          <th>Artist</th>
+          <th>Title</th>
+          <th>Category</th>
+          <th>Enabled</th>
+          <th>Plays</th>
+          <th>Action</th>
         </tr>
       </thead>
       <tbody id="mgr-body"></tbody>
     </table>
+
+    <!-- Bottom Pagination Bar -->
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-top:12px; padding-top:10px; border-top:1px solid #2d323b;">
+      <button type="button" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })">&uarr; Back to Top</button>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <span id="mgr-status-bottom" class="badge">0 - 0 / 0</span>
+        <button id="btn-prev-page-bottom" type="button" onclick="changePage(-1)">&laquo; Prev</button>
+        <button id="btn-next-page-bottom" type="button" onclick="changePage(1)">Next &raquo;</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- MODAL 4: MANAGE CATEGORIES -->
+<div id="cat-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.72); z-index:200; align-items:center; justify-content:center; padding:16px;">
+  <div class="card" style="width:100%; max-width:460px; margin:0; box-shadow:0 12px 32px rgba(0,0,0,0.6);">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+      <h2 style="margin:0;">Manage Categories</h2>
+      <button type="button" onclick="document.getElementById('cat-modal').style.display='none'" style="padding:2px 8px;">&times;</button>
+    </div>
+
+    <!-- Create New Category -->
+    <div class="row-form" style="padding-bottom:12px; border-bottom:1px solid #2d323b;">
+      <input id="new-cat-name" type="text" placeholder="New category (e.g. Jingles)" style="flex:1; margin-right:0;">
+      <button class="primary" type="button" onclick="createCategory()">+ Create</button>
+    </div>
+
+    <!-- Select Existing Category to Rename or Delete -->
+    <div style="margin-top:12px;">
+      <label style="display:block; font-size:0.85rem; color:#b0b3b8; margin-bottom:6px;">Edit Existing Category:</label>
+      <div class="row-form" style="margin-bottom:0;">
+        <select id="cat-manage-select" onchange="onManageCatSelect()" style="flex:1; margin-right:0;"></select>
+        <button type="button" onclick="renameSelectedCategory()">Rename</button>
+        <button id="btn-del-cat" class="danger" type="button" onclick="deleteSelectedCategory()">Delete</button>
+      </div>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; margin-top:16px;">
+      <button type="button" onclick="document.getElementById('cat-modal').style.display='none'">Close</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- MODAL 1: SCAN MUSIC FOLDER -->
+<div id="scan-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.72); z-index:200; align-items:center; justify-content:center; padding:16px;">
+  <div class="card" style="width:100%; max-width:500px; margin:0; box-shadow:0 12px 32px rgba(0,0,0,0.6);">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+      <h2 style="margin:0;">Scan Music Folder</h2>
+      <button type="button" onclick="document.getElementById('scan-modal').style.display='none'" style="padding:2px 8px;">&times;</button>
+    </div>
+    <div class="row-form">
+      <input id="scan-dir" type="text" placeholder="Folder path (e.g. C:/Music/Jingle)" style="flex:1; margin-right:0;">
+      <button type="button" onclick="openBrowser('scan-dir', true)">Browse...</button>
+    </div>
+    <div class="row-form">
+      <select id="scan-cat-select" onchange="toggleScanNewCat()" style="flex:1; margin-right:0;"></select>
+      <input id="scan-cat-new" type="text" placeholder="New category name" style="display:none; flex:1; margin-right:0;">
+    </div>
+    <div class="row-form">
+      <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+        <input id="scan-clean" type="checkbox"> Clean missing files from database first
+      </label>
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+      <button type="button" onclick="document.getElementById('scan-modal').style.display='none'">Cancel</button>
+      <button id="btn-scan" class="primary" type="button" onclick="startWebScan(); document.getElementById('scan-modal').style.display='none';">Start Scan</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 2: ADD STREAM URL -->
+<div id="stream-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.72); z-index:200; align-items:center; justify-content:center; padding:16px;">
+  <div class="card" style="width:100%; max-width:500px; margin:0; box-shadow:0 12px 32px rgba(0,0,0,0.6);">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+      <h2 style="margin:0;">Add Stream URL to Library</h2>
+      <button type="button" onclick="document.getElementById('stream-modal').style.display='none'" style="padding:2px 8px;">&times;</button>
+    </div>
+    <div class="row-form">
+      <input id="stream-url" type="text" placeholder="Stream URL (https://example.com)" style="width:100%; margin-right:0;">
+    </div>
+    <div class="row-form">
+      <input id="stream-title" type="text" placeholder="Stream Title (e.g. Hourly News Feed)" style="width:100%; margin-right:0;">
+    </div>
+    <div class="row-form">
+      <select id="stream-cat-select" onchange="toggleStreamNewCat()" style="flex:1; margin-right:0;"></select>
+      <input id="stream-cat-new" type="text" placeholder="New category name" style="display:none; flex:1; margin-right:0;">
+      <input id="stream-dur" type="number" value="1800" min="5" title="Duration in seconds" placeholder="Sec" style="width:90px; margin-right:0;">
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+      <button type="button" onclick="document.getElementById('stream-modal').style.display='none'">Cancel</button>
+      <button class="primary" type="button" onclick="addStreamToCategory(); document.getElementById('stream-modal').style.display='none';">Add Stream URL</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 3: ADD LINE-IN -->
+<div id="linein-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.72); z-index:200; align-items:center; justify-content:center; padding:16px;">
+  <div class="card" style="width:100%; max-width:500px; margin:0; box-shadow:0 12px 32px rgba(0,0,0,0.6);">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+      <h2 style="margin:0;">Add Microphone / Line-In Source</h2>
+      <button type="button" onclick="document.getElementById('linein-modal').style.display='none'" style="padding:2px 8px;">&times;</button>
+    </div>
+    <div class="row-form">
+      <select id="linein-dev-select" style="width:100%; margin-right:0;"></select>
+    </div>
+    <div class="row-form">
+      <input id="linein-title" type="text" placeholder="Label (e.g. Studio Mic / News Feed)" style="width:100%; margin-right:0;">
+    </div>
+    <div class="row-form">
+      <select id="linein-cat-select" onchange="toggleLineInNewCat()" style="flex:1; margin-right:0;"></select>
+      <input id="linein-cat-new" type="text" placeholder="New category name" style="display:none; flex:1; margin-right:0;">
+      <input id="linein-dur" type="number" value="300" min="5" title="Duration in seconds" placeholder="Sec" style="width:90px; margin-right:0;">
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+      <button type="button" onclick="document.getElementById('linein-modal').style.display='none'">Cancel</button>
+      <button class="primary" type="button" onclick="addLineInToCategory(); document.getElementById('linein-modal').style.display='none';">Add Line-In</button>
+    </div>
   </div>
 </div>
 
 <!-- TAB 6: CARTWALL -->
 <div id="tab-cartwall" class="tab">
-  <div class="card">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-        <h2 style="margin:0;">Cartwall:</h2>
-        <select id="cw-page-select" onchange="selectCartwallPage(this.value)" style="font-size:0.95rem; font-weight:600;"></select>
-        <button type="button" onclick="createCartwallPage()">+ New</button>
-        <button type="button" onclick="renameCartwallPage()">Rename</button>
-        <button type="button" class="danger" onclick="deleteCartwallPage()">Delete</button>
-      </div>
-      <div style="display:flex; gap:10px; align-items:center;">
-        <label style="font-size:0.88rem; cursor:pointer;">
-          <input id="cw-edit-mode" type="checkbox" onchange="renderCartwall()"> Edit Pads
-        </label>
-        <button type="button" class="danger" onclick="stopAllCartwall()">Stop All Active</button>
-      </div>
+
+  <!-- MATCHING ACTION BAR -->
+  <div class="settings-toolbar">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <select id="cw-page-select" onchange="selectCartwallPage(this.value)" style="min-width:170px; margin-right:0;"></select>
+      <button type="button" onclick="createCartwallPage()">+ New</button>
+      <button type="button" onclick="renameCartwallPage()">Rename</button>
+      <button class="danger" type="button" onclick="deleteCartwallPage()">Delete</button>
     </div>
-    <div id="cartwall-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(175px, 1fr)); gap:12px;"></div>
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <button id="btn-cw-edit" type="button" onclick="toggleCartEditMode()">Edit Pads: OFF</button>
+      <button class="danger" type="button" onclick="stopAllCartwall()">&#9632; Stop All</button>
+    </div>
   </div>
+
+  <!-- CARTWALL GRID CARD -->
+  <div class="card">
+    <div id="cartwall-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:12px;"></div>
+  </div>
+
 </div>
 
 <!-- CARTWALL PAD EDITOR MODAL -->
@@ -598,7 +752,7 @@
       <audio id="cw-cue-audio" controls style="width:100%; height:34px; margin-top:8px;"></audio>
     </div>
 
-    <div class="row-form">
+    <div class="row-form" style="margin-top: 12px;">
       <input id="cw-param-text" type="text" placeholder="Audio file path..." style="flex:1; min-width:200px;">
       <input type="number" id="cw-stream-dur" placeholder="Max duration (sec, blank = 1h)" min="5" style="display:none; width:210px;">
       <button id="btn-cw-browse" type="button" onclick="openBrowser('cw-param-text', false)">Browse...</button>
@@ -606,7 +760,6 @@
       <select id="cw-toggle-state" style="display:none;">
         <option value="true">Enable Announcements</option>
         <option value="false">Disable Announcements</option>
-        <option value="play_audio_solo">Play Audio (No Overlay / Solo)</option>
       </select>
     </div>
 
@@ -620,63 +773,123 @@
   </div>
 </div>
 
-<!-- TAB 7: LIVE CONSOLE LOGS -->
+<!-- TAB 7: LOGS -->
 <div id="tab-logs" class="tab">
-  <div class="card">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-      <h2 style="margin:0;">Live Console Output</h2>
-      <div style="display:flex; gap:10px; align-items:center;">
-        <label style="font-size:0.85rem;"><input id="log-autoscroll" type="checkbox" checked> Auto-scroll</label>
-        <button type="button" onclick="loadConsoleLogs()">Refresh</button>
-        <button type="button" class="danger" onclick="clearConsoleLogs()">Clear</button>
-        <button type="button" onclick="downloadConsoleLogs()">Download .txt</button>
-      </div>
+
+  <!-- MATCHING ACTION BAR -->
+  <div class="settings-toolbar">
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <select id="log-view-select" onchange="switchLogView(this.value)" style="min-width:175px; margin-right:0;">
+        <option value="console">System Console Logs</option>
+        <option value="events">Scheduled Event Logs</option>
+      </select>
+      <label id="log-autoscroll-wrap" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+        <input id="log-autoscroll" type="checkbox" checked> Auto-scroll
+      </label>
     </div>
-    <pre id="console-log-box" style="background:#0d0f12; color:#d1d5db; border:1px solid #2c313a; border-radius:6px; padding:12px; height:62vh; overflow-y:auto; font-family:Consolas,Monaco,monospace; font-size:0.84rem; line-height:1.45; white-space:pre-wrap; margin:0;"></pre>
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <button type="button" onclick="refreshActiveLogView()">Refresh</button>
+      <button id="btn-log-download" type="button" onclick="downloadConsoleLogs()">Download (.txt)</button>
+      <button id="btn-log-clear" class="danger" type="button" onclick="clearConsoleLogs()">Clear Logs</button>
+    </div>
   </div>
+
+  <!-- VIEW 1: SYSTEM CONSOLE LOGS -->
+  <div id="log-panel-console" class="card">
+    <h2 style="margin-bottom:8px;">Live System Console</h2>
+    <div id="console-log-box" style="background:#121417; border:1px solid #2d323b; border-radius:6px; padding:10px; height:440px; overflow-y:auto; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:0.84rem; line-height:1.45;"></div>
+  </div>
+
+  <!-- VIEW 2: SCHEDULED EVENT LOGS -->
+  <div id="log-panel-events" class="card" style="display:none;">
+    <h2 style="margin-bottom:8px;">Scheduled Event Execution History</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:165px;">Time</th>
+          <th>Event</th>
+          <th style="width:85px;">Status</th>
+          <th>Details</th>
+        </tr>
+      </thead>
+      <tbody id="event-logs-body"></tbody>
+    </table>
+  </div>
+
 </div>
 
 <!-- TAB 8: EQUALIZER -->
-<div id="tab-equalizer" class="tab">
-  <div class="card">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
-      <h2 style="margin:0;">10-Band Graphic Equalizer</h2>
-      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        <label style="font-weight:600; cursor:pointer;"><input id="eq-enabled" type="checkbox"> Enable Equalizer</label>
-        <button class="primary" type="button" onclick="saveEqualizer()">Save Equalizer</button>
-      </div>
-    </div>
+<div id="tab-equalizer" class="tab" onchange="markEQDirty()">
 
-    <div class="row-form" style="margin-bottom:16px;">
-      <span style="font-size:0.88rem; color:#b0b3b8;">Presets:</span>
-      <button type="button" onclick="applyEQPreset('flat')">Flat (0 dB)</button>
-      <button type="button" onclick="applyEQPreset('broadcast')">FM Broadcast Punch</button>
-      <button type="button" onclick="applyEQPreset('vocal')">Vocal / Talk Clarity</button>
-      <button type="button" onclick="applyEQPreset('bass')">Bass Boost</button>
-      <button type="button" onclick="applyEQPreset('treble')">Bright / Air</button>
+  <!-- MATCHING ACTION BAR -->
+  <div class="settings-toolbar">
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <button class="primary" type="button" onclick="saveEqualizer()">Save Equalizer</button>
+      <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:600;">
+        <input id="eq-enabled" type="checkbox"> Enable 10-Band EQ
+      </label>
+      <span id="eq-dirty-badge" class="badge" style="display:none; color:#fbbc04;">Unsaved changes</span>
     </div>
-
-    <div id="eq-sliders-wrap" style="display:grid; grid-template-columns:repeat(10, minmax(56px, 1fr)); gap:8px; background:#15181e; border:1px solid #2d323b; border-radius:8px; padding:18px 10px; text-align:center;">
-      <!-- Populated dynamically by renderEQSliders() in app.js -->
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <span style="font-size:0.85rem; color:#b0b3b8;">Presets:</span>
+      <button type="button" onclick="applyEQPreset('flat')">Flat</button>
+      <button type="button" onclick="applyEQPreset('broadcast')">Broadcast</button>
+      <button type="button" onclick="applyEQPreset('vocal')">Vocal</button>
+      <button type="button" onclick="applyEQPreset('bass')">Bass</button>
+      <button type="button" onclick="applyEQPreset('treble')">Treble</button>
     </div>
-
-    <p style="font-size:0.84rem; color:#9aa0a6; margin-top:12px; margin-bottom:0;">
-      Applies across both local output and live <code>/stream.mp3</code> / Icecast broadcasts (takes effect on the next track or crossfade in FFmpeg mode).
-    </p>
   </div>
+
+  <!-- EQ SLIDERS CARD -->
+  <div class="card">
+    <h2>10-Band Graphic Equalizer (-12 dB to +12 dB)</h2>
+    <div style="display:flex; align-items:stretch; gap:16px; padding:12px 0;">
+      <!-- Scale Labels Column -->
+      <div style="display:flex; flex-direction:column; justify-content:space-between; padding:26px 0 24px 0; font-size:0.75rem; color:#80868b; text-align:right; user-select:none;">
+        <span>+12 dB</span>
+        <span>+6 dB</span>
+        <span style="color:#8ab4f8; font-weight:bold;">0.0 dB</span>
+        <span>-6 dB</span>
+        <span>-12 dB</span>
+      </div>
+      <!-- Sliders Container -->
+      <div id="eq-sliders-wrap" style="display:flex; justify-content:space-around; flex:1; flex-wrap:wrap; gap:12px;"></div>
+    </div>
+  </div>
+
+  <!-- NATIVE TICK MARKS FOR ALL 10 SLIDERS -->
+  <datalist id="eq-ticks">
+    <option value="-12"></option>
+    <option value="-6"></option>
+    <option value="0"></option>
+    <option value="6"></option>
+    <option value="12"></option>
+  </datalist>
+
 </div>
 
 <!-- TAB 9: SETTINGS -->
-<div id="tab-settings" class="tab">
-  <div class="card" onchange="markSettingsDirty()">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-      <h2 style="margin:0;">Station Settings (config.json - restart to apply audio/port changes)</h2>
-      <div style="display:flex; gap:8px; align-items:center;">
-        <span id="cfg-restart-badge" class="badge" style="display:none; color:#fbbc04;">Restart required for audio/port changes</span>
-        <button id="btn-restart" type="button" onclick="restartServer()">Restart Server</button>
-        <button class="danger" type="button" onclick="shutdownServer()">Shutdown Server</button>
-      </div>
+<div id="tab-settings" class="tab" onchange="markSettingsDirty()">
+
+  <!-- UNIFIED STICKY ACTION BAR -->
+  <div class="settings-toolbar">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <button class="primary" type="button" onclick="saveAllSettings()">Save All Settings</button>
+      <button type="button" onclick="window.location.href='/api/backup/export'">Export (.json)</button>
+      <input id="import-file" type="file" accept=".json" style="display:none;" onchange="importBackup(this)">
+      <button type="button" onclick="document.getElementById('import-file').click()">Import (.json)</button>
+      <span id="cfg-dirty-badge" class="badge" style="display:none; color:#fbbc04;">Unsaved changes</span>
+      <span id="cfg-restart-badge" class="badge" style="display:none; color:#fbbc04;">Restart required</span>
     </div>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <button id="btn-restart" type="button" onclick="restartServer()">Restart Server</button>
+      <button class="danger" type="button" onclick="shutdownServer()">Shutdown Server</button>
+    </div>
+  </div>
+
+  <!-- CARD 1: STATION SETTINGS -->
+  <div class="card">
+    <h2 style="margin-bottom:12px;">Station Settings (config.json - restart to apply audio/port changes)</h2>
 
     <div class="row-form">
       <label>Audio Device:</label>
@@ -722,28 +935,24 @@
       <span class="badge" title='Copyable placeholders: %voice%  %text%  %out%'>Tokens: %voice% %text% %out%</span>
     </div>
 
-    <div class="row-form">
+    <div class="row-form" style="margin-bottom:0;">
       <label>Audio Engine:
-        <select id="cfg-backend" onchange="markSettingsDirty()">
+        <select id="cfg-backend">
           <option value="ffmpeg">FFmpeg (Built-in PCM - Recommended)</option>
           <option value="mpv">MPV (External IPC)</option>
         </select>
       </label>
       <label>Crossfade (sec):
-        <input id="cfg-crossfade" type="number" min="0" max="15" step="0.5" style="width:70px;" onchange="markSettingsDirty()">
+        <input id="cfg-crossfade" type="number" min="0" max="15" step="0.5" style="width:70px;">
       </label>
       <label title="Boosts output volume for quiet USB FM transmitters with built-in peak limiting (0 to +24 dB)">Output Gain (dB):
-        <input id="cfg-gain-db" type="number" min="0" max="24" step="1" value="0" style="width:70px;" onchange="markSettingsDirty()">
+        <input id="cfg-gain-db" type="number" min="0" max="24" step="1" value="0" style="width:70px;">
       </label>
-    </div>
-
-    <div style="margin-top:10px;">
-      <button class="primary" onclick="saveSettings()">Save Station Settings</button>
-      <span id="cfg-dirty-badge" class="badge" style="display:none; color:#fbbc04; margin-left:8px;">Unsaved changes</span>
     </div>
   </div>
 
-  <div class="card" onchange="markSettingsDirty()">
+  <!-- CARD 2: LIVE STREAMING -->
+  <div class="card">
     <h2>Live Streaming &amp; Icecast / Shoutcast Output</h2>
     <p style="font-size:0.86rem; color:#b0b3b8; margin-top:0;">
       Encodes audio via FFmpeg (requires Audio Engine set to <strong>FFmpeg</strong>). Built-in stream URL: <code>/stream.mp3</code>
@@ -771,7 +980,7 @@
     <div class="row-form" style="margin-top:8px; padding-top:8px; border-top:1px solid #2d323b;">
       <label><input id="cfg-icecast-enabled" type="checkbox"> Push to External Icecast / Shoutcast Server</label>
     </div>
-    <div class="row-form">
+    <div class="row-form" style="margin-bottom:0;">
       <label>Server Host:
         <input id="cfg-icecast-host" type="text" style="width:170px;" placeholder="127.0.0.1">
       </label>
@@ -788,12 +997,10 @@
         <input id="cfg-icecast-pass" type="password" style="width:130px;" placeholder="hackme">
       </label>
     </div>
-    <div style="margin-top:10px;">
-      <button class="primary" onclick="saveSettings()">Save Streaming Settings</button>
-    </div>
   </div>
 
-  <div class="card" onchange="markAnnouncementsDirty()">
+  <!-- CARD 3: DJ VOICE ANNOUNCEMENTS -->
+  <div class="card">
     <h2>DJ Voice Announcements (announcements.json)</h2>
     <div class="row-form">
       <label><input id="ann-enabled" type="checkbox"> Enable Announcements</label>
@@ -819,25 +1026,12 @@
       <label>Pre-Announcement Templates (one per line - tokens: %artist%, %title%, %category%):</label>
       <textarea id="ann-pre-list" rows="3"></textarea>
     </div>
-    <div style="margin-bottom:10px;">
+    <div>
       <label>Post-Announcement Templates (one per line - tokens: %recent_tracks%, %artist%, %title%):</label>
       <textarea id="ann-post-list" rows="3"></textarea>
     </div>
-    <button class="primary" onclick="saveAnnouncements()">Save Announcements</button>
-    <span id="ann-dirty-badge" class="badge" style="display:none; color:#fbbc04; margin-left:8px;">Unsaved changes</span>
   </div>
 
-  <div class="card">
-    <h2>Backup &amp; Transfer Settings</h2>
-    <p style="font-size:0.9rem; color:#b0b3b8; margin-top:0;">
-      Export or import all Station Settings, DJ Announcements, Categories, Rotations, and Scheduled Events in a single portable JSON file.
-    </p>
-    <div class="row-form">
-      <button class="primary" type="button" onclick="window.location.href='/api/backup/export'">Export All Settings (.json)</button>
-      <input id="import-file" type="file" accept=".json" style="display:none;" onchange="importBackup(this)">
-      <button type="button" onclick="document.getElementById('import-file').click()">Import Settings (.json)</button>
-    </div>
-  </div>
 </div>
 
 <!-- FILE & FOLDER BROWSER MODAL -->

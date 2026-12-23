@@ -254,6 +254,25 @@ func (p *PlayerEngine) ClearQueue() {
 	p.priorityQueue = nil
 }
 
+func (p *PlayerEngine) MoveQueueItem(idx, delta int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	target := idx + delta
+	if idx < 0 || idx >= len(p.priorityQueue) || target < 0 || target >= len(p.priorityQueue) {
+		return
+	}
+	p.priorityQueue[idx], p.priorityQueue[target] = p.priorityQueue[target], p.priorityQueue[idx]
+}
+
+func (p *PlayerEngine) RemoveQueueItem(idx int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if idx < 0 || idx >= len(p.priorityQueue) {
+		return
+	}
+	p.priorityQueue = append(p.priorityQueue[:idx], p.priorityQueue[idx+1:]...)
+}
+
 func (p *PlayerEngine) GetQueue() []QueueItem {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -280,40 +299,15 @@ func (p *PlayerEngine) PopNext() (QueueItem, bool) {
 //   - "top" / "next"      -> inserts at top of priority queue (plays right after current track)
 //   - "queue" / "append"  -> appends to the end of the priority queue
 func (p *PlayerEngine) PlayStandaloneFile(filePath string, mode string) error {
-	cleanPath := filepath.Clean(strings.TrimSpace(filePath))
-	if cleanPath == "" {
-		return fmt.Errorf("audio file path is empty")
-	}
-	if _, err := os.Stat(cleanPath); err != nil {
-		return fmt.Errorf("audio file not found (%s): %w", cleanPath, err)
-	}
-
-	title := strings.TrimSuffix(filepath.Base(cleanPath), filepath.Ext(cleanPath))
-	item := QueueItem{
-		TrackID:  0, // 0 = ad-hoc file not tracked in radio.db
-		FilePath: cleanPath,
-		Artist:   "Audio File",
-		Title:    title,
-		Category: "Audio File",
-	}
-
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "now", "immediate":
-		p.InsertTop([]QueueItem{item})
-		p.Skip()
-	case "queue", "append":
-		p.AppendQueue([]QueueItem{item})
-	default: // "next", "top", or empty
-		p.InsertTop([]QueueItem{item})
-	}
 	return p.PlayStandaloneCueFile(filePath, mode, 0, 0, false)
 }
 
 func (p *PlayerEngine) PlayStandaloneCueFile(filePath string, mode string, startSec, endSec float64, loop bool) error {
-	cleanPath := filepath.Clean(strings.TrimSpace(filePath))
-	if cleanPath == "" {
+	trimmed := strings.TrimSpace(filePath)
+	if trimmed == "" {
 		return fmt.Errorf("audio file path is empty")
 	}
+	cleanPath := filepath.Clean(trimmed)
 	if _, err := os.Stat(cleanPath); err != nil {
 		return fmt.Errorf("audio file not found (%s): %w", cleanPath, err)
 	}
