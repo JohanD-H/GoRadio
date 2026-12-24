@@ -258,10 +258,19 @@ func (p *PlayerEngine) MoveQueueItem(idx, delta int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	target := idx + delta
-	if idx < 0 || idx >= len(p.priorityQueue) || target < 0 || target >= len(p.priorityQueue) {
+	if idx < 0 || idx >= len(p.priorityQueue) || target < 0 || target >= len(p.priorityQueue) || idx == target {
 		return
 	}
-	p.priorityQueue[idx], p.priorityQueue[target] = p.priorityQueue[target], p.priorityQueue[idx]
+	item := p.priorityQueue[idx]
+	// Remove from old position
+	without := append([]QueueItem{}, p.priorityQueue[:idx]...)
+	without = append(without, p.priorityQueue[idx+1:]...)
+	// Insert at new position
+	res := make([]QueueItem, 0, len(p.priorityQueue))
+	res = append(res, without[:target]...)
+	res = append(res, item)
+	res = append(res, without[target:]...)
+	p.priorityQueue = res
 }
 
 func (p *PlayerEngine) RemoveQueueItem(idx int) {

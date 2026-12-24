@@ -358,7 +358,7 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 	fmt.Printf("[%s] Executing Event: %s (%s)\n", time.Now().Format("15:04:05"), ev.Name, ev.ActionType)
 
 	switch ev.ActionType {
-	case "clean_missing":
+	case "clean_library":
 		_ = cleanMissingTracks(db)
 		logEventRun(db, ev.Name, "OK", "Cleaned missing tracks from database")
 
@@ -474,6 +474,36 @@ func executeEvent(db *sql.DB, engine *PlayerEngine, ev ScheduledEvent) {
 		} else {
 			logEventRun(db, ev.Name, "OK", fmt.Sprintf("Opened Line-In (%s, %.0fs): %s", opts.Mode, opts.DurationSec, opts.Device))
 		}
+
+	case "multi":
+		var steps []struct {
+			ActionType  string  `json:"action_type"`
+			ActionParam string  `json:"action_param"`
+			DelaySec    float64 `json:"delay_sec,omitempty"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimSpace(ev.ActionParam)), &steps); err != nil {
+			logEventRun(db, ev.Name, "ERROR", "Invalid multi-action JSON: "+err.Error())
+			return
+		}
+		for i, step := range steps {
+			if step.ActionType == "" || step.ActionType == "multi" {
+				continue
+			}
+			if step.DelaySec > 0 {
+				time.Sleep(time.Duration(step.DelaySec * float64(time.Second)))
+			}
+			subEv := ScheduledEvent{
+				ID:            ev.ID,
+				Name:          fmt.Sprintf("%s [Step %d]", ev.Name, i+1),
+				ScheduleType:  ev.ScheduleType,
+				ScheduleValue: ev.ScheduleValue,
+				ActionType:    step.ActionType,
+				ActionParam:   step.ActionParam,
+				Enabled:       ev.Enabled,
+			}
+			executeEvent(db, engine, subEv)
+		}
+		logEventRun(db, ev.Name, "OK", fmt.Sprintf("Completed %d-step sequence", len(steps)))
 
 	case "set_volume":
 		vol, err := strconv.Atoi(strings.TrimSpace(ev.ActionParam))

@@ -318,6 +318,7 @@
 
     <div class="row-form">
       <select id="ev-action-type" onchange="updateEventFormUI()">
+        <option value="multi">Multi-Action Sequence</option>
         <option value="script">Run External Script</option>
         <option value="say_time">Say Current Time</option>
         <option value="play_file">Play Audio File (No Overlay)</option>
@@ -397,6 +398,15 @@
         <label><input id="ev-sil-end" type="checkbox"> Trim End</label>
         <label>Threshold: <input id="ev-sil-db" type="number" min="-90" max="-10" value="-50" style="width:65px;"> dB</label>
       </span>
+    </div>
+
+    <!-- MULTI-ACTION SEQUENCE BUILDER -->
+    <div id="ev-multi-box" style="display:none; margin-top:8px; padding:12px; background:#121417; border:1px solid #383e4a; border-radius:6px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <span style="font-size:0.85rem; font-weight:600; color:#8ab4f8;">Action Sequence (Runs Top to Bottom)</span>
+        <button type="button" class="primary" style="padding:4px 10px; font-size:0.82rem;" onclick="addMultiEventStep()">+ Add Step</button>
+      </div>
+      <div id="ev-multi-steps" style="display:flex; flex-direction:column; gap:8px;"></div>
     </div>
 
     <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">

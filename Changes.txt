@@ -47,6 +47,10 @@ Play from microphone/line-in, category, event, cartwall
 Queue points (Start and End) on playing audio file events/cartwall
 IceCast/ShoutCast - Push to external server & build-in
 10 Band equalizer
+Reworked the WebUI, so there is less clutter and all tabs have a consisten layout. Inlcuded hotkey support on the cartwall.
+Added the multi-event option in the Events tab.
+Added drag-and-drop into the Rotation Steps, Priority Queue, and Multi-Action Events
+Additional scheduler tests
 
 To implement:
 

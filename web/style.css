@@ -30,6 +30,25 @@ body { font-family: system-ui, sans-serif; background: #121417; color: #e4e6eb; 
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
+.drag-handle {
+  cursor: grab;
+  color: #80868b;
+  user-select: none;
+  padding-right: 6px;
+  font-weight: bold;
+}
+.drag-handle:active {
+  cursor: grabbing;
+}
+tr.drag-over td {
+  border-top: 2px solid #1a73e8 !important;
+  background: rgba(26, 115, 232, 0.12);
+}
+.multi-step-row.drag-over {
+  border-top: 2px solid #1a73e8 !important;
+  background: #232830 !important;
+}
+
 .nav button {
   background: #1c1f24;
   border: 1px solid #2d323b;

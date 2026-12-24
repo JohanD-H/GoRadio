@@ -25,6 +25,14 @@ let cartActiveKeys = [];
 let editingCartSlot = 0;
 let cartEditMode = false;
 
+let multiEventSteps = [];
+let multiCachedRotations = [];
+let multiCachedInputDevs = [];
+
+let draggedQueueIdx = -1;
+let draggedMultiStepIdx = -1;
+let draggedRotStepIdx = -1;
+
 const cueGainNodes = {};
 
 const EQ_LABELS = ['31 Hz', '62 Hz', '125 Hz', '250 Hz', '500 Hz', '1 kHz', '2 kHz', '4 kHz', '8 kHz', '16 kHz'];
@@ -68,6 +76,273 @@ document.addEventListener('keydown', (e) => {
     onCartPadClick(keyIdx + 1);
   }
 });
+
+const MULTI_ACTION_OPTIONS = [
+  { val: 'say_time',             label: 'Say Current Time (Overlay)' },
+  { val: 'play_file',            label: 'Play Audio File (Next)' },
+  { val: 'play_audio_solo',      label: 'Play Audio File (Now / Interrupt)' },
+  { val: 'play_category',        label: 'Play Track from Category' },
+  { val: 'play_stream',          label: 'Play Streaming Media URL' },
+  { val: 'play_linein',          label: 'Play Microphone / Line-In' },
+  { val: 'switch_rotation',      label: 'Switch Active Rotation' },
+  { val: 'toggle_announcements', label: 'Enable / Disable Announcements' },
+  { val: 'toggle_event',         label: 'Enable / Disable Event' },
+  { val: 'set_volume',           label: 'Set Volume (0-100)' },
+  { val: 'set_output_gain',      label: 'Set Output Gain (0-24 dB)' },
+  { val: 'scan_folder',          label: 'Scan Music Folder' },
+  { val: 'clean_missing',        label: 'Clean Missing Tracks' },
+  { val: 'skip_track',           label: 'Skip Current Track' },
+  { val: 'script',               label: 'Run External Script' }
+];
+
+function getMultiStepPlaceholder(at) {
+  switch (at) {
+    case 'say_time':             return 'SayTime folder (blank = default)';
+    case 'play_file':
+    case 'play_audio_solo':      return 'Audio file path (C:/audio/promo.mp3)';
+    case 'play_category':        return 'Category name (e.g. Jingles)';
+    case 'play_stream':          return 'Stream URL (https://...)';
+    case 'play_linein':          return 'Input device (or default)';
+    case 'switch_rotation':      return 'Rotation name';
+    case 'toggle_announcements': return 'true or false';
+    case 'toggle_event':         return 'Event name (enables; or JSON {"event_name":"...","enabled":false})';
+    case 'set_volume':           return 'Volume 0 - 100 (e.g. 60)';
+    case 'set_output_gain':      return 'Output Gain 0 - 24 dB (e.g. 12)';
+    case 'scan_folder':          return 'Folder path to scan';
+    case 'clean_missing':
+    case 'skip_track':           return '(No parameter needed)';
+    default:                     return 'Script path (C:/scripts/task.ps1)';
+  }
+}
+
+function onMultiStepDragStart(e, idx) {
+  draggedMultiStepIdx = idx;
+  e.dataTransfer.effectAllowed = 'move';
+}
+
+function onMultiStepDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  document.querySelectorAll('.multi-step-row').forEach(r => r.classList.remove('drag-over'));
+  e.currentTarget.classList.add('drag-over');
+}
+
+function onMultiStepDragLeave(e) {
+  e.currentTarget.classList.remove('drag-over');
+}
+
+function onMultiStepDrop(e, targetIdx) {
+  e.preventDefault();
+  document.querySelectorAll('.multi-step-row').forEach(r => r.classList.remove('drag-over'));
+  const fromIdx = draggedMultiStepIdx;
+  draggedMultiStepIdx = -1;
+  if (fromIdx < 0 || fromIdx === targetIdx) return;
+
+  const [moved] = multiEventSteps.splice(fromIdx, 1);
+  multiEventSteps.splice(targetIdx, 0, moved);
+  renderMultiEventSteps();
+}
+
+function onMultiStepDragEnd() {
+  draggedMultiStepIdx = -1;
+  document.querySelectorAll('.multi-step-row').forEach(r => r.classList.remove('drag-over'));
+}
+
+function onQueueDragStart(e, idx) {
+  draggedQueueIdx = idx;
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', String(idx));
+}
+
+function onQueueDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const tr = e.currentTarget;
+  document.querySelectorAll('#queue-body tr').forEach(r => r.classList.remove('drag-over'));
+  tr.classList.add('drag-over');
+}
+
+function onQueueDragLeave(e) {
+  e.currentTarget.classList.remove('drag-over');
+}
+
+async function onQueueDrop(e, targetIdx) {
+  e.preventDefault();
+  document.querySelectorAll('#queue-body tr').forEach(r => r.classList.remove('drag-over'));
+  const fromIdx = draggedQueueIdx;
+  draggedQueueIdx = -1;
+  if (fromIdx < 0 || fromIdx === targetIdx) return;
+
+  const delta = targetIdx - fromIdx;
+  await post(`/api/queue/move?index=${fromIdx}&delta=${delta}`);
+}
+
+function onQueueDragEnd() {
+  draggedQueueIdx = -1;
+  document.querySelectorAll('#queue-body tr').forEach(r => r.classList.remove('drag-over'));
+}
+
+async function ensureMultiBuilderData() {
+  const [catRes, rotRes, devRes] = await Promise.all([
+    fetch('/api/categories'),
+    fetch('/api/rotations'),
+    fetch('/api/input-devices')
+  ]);
+  allCategories = (await catRes.json()) || [];
+  multiCachedRotations = (await rotRes.json()) || [];
+  multiCachedInputDevs = devRes.ok ? ((await devRes.json()) || []) : [];
+}
+
+function browseMultiStepFile(idx, dirsOnly) {
+  const hiddenId = `multi-browse-target-${idx}`;
+  let inp = document.getElementById(hiddenId);
+  if (!inp) {
+    inp = document.createElement('input');
+    inp.type = 'hidden';
+    inp.id = hiddenId;
+    document.body.appendChild(inp);
+  }
+  // Sync hidden input back to multiEventSteps when browser closes
+  const origClose = window.closeBrowser;
+  window.closeBrowser = function () {
+    if (browserTargetInput === hiddenId && multiEventSteps[idx]) {
+      multiEventSteps[idx].action_param = inp.value;
+      renderMultiEventSteps();
+    }
+    window.closeBrowser = origClose;
+    origClose();
+  };
+  openBrowser(hiddenId, dirsOnly);
+}
+
+function renderMultiEventSteps() {
+  const wrap = document.getElementById('ev-multi-steps');
+  if (!wrap) return;
+
+  if (multiEventSteps.length === 0) {
+    wrap.innerHTML = '<div style="font-size:0.84rem; color:#80868b;">No steps yet. Click "+ Add Step" to build a sequence.</div>';
+    return;
+  }
+
+  wrap.innerHTML = multiEventSteps.map((st, idx) => {
+    const opts = MULTI_ACTION_OPTIONS.map(o =>
+      `<option value="${o.val}" ${o.val === st.action_type ? 'selected' : ''}>${o.label}</option>`
+    ).join('');
+
+    let paramControl = '';
+
+    if (st.action_type === 'play_category') {
+      const catOpts = allCategories.map(c =>
+        `<option value="${escHtml(c.name)}" ${c.name === st.action_param ? 'selected' : ''}>${escHtml(c.name)}</option>`
+      ).join('');
+      if (!st.action_param && allCategories.length > 0) st.action_param = allCategories[0].name;
+      paramControl = `<select onchange="updateMultiStepField(${idx}, 'action_param', this.value)" style="flex:1; min-width:160px; margin-right:0;">${catOpts}</select>`;
+
+    } else if (st.action_type === 'switch_rotation') {
+      const rotOpts = multiCachedRotations.map(r =>
+        `<option value="${escHtml(r.name)}" ${r.name === st.action_param ? 'selected' : ''}>${escHtml(r.name)}</option>`
+      ).join('');
+      if (!st.action_param && multiCachedRotations.length > 0) st.action_param = multiCachedRotations[0].name;
+      paramControl = `<select onchange="updateMultiStepField(${idx}, 'action_param', this.value)" style="flex:1; min-width:160px; margin-right:0;">${rotOpts}</select>`;
+
+    } else if (st.action_type === 'toggle_announcements') {
+      const curVal = (st.action_param === 'false') ? 'false' : 'true';
+      st.action_param = curVal;
+      paramControl = `
+        <select onchange="updateMultiStepField(${idx}, 'action_param', this.value)" style="flex:1; min-width:160px; margin-right:0;">
+          <option value="true" ${curVal === 'true' ? 'selected' : ''}>Enable Announcements</option>
+          <option value="false" ${curVal === 'false' ? 'selected' : ''}>Disable Announcements</option>
+        </select>`;
+
+    } else if (st.action_type === 'toggle_event') {
+      let curName = st.action_param || '';
+      if (curName.startsWith('{')) {
+        try { curName = JSON.parse(curName).event_name || ''; } catch (_) {}
+      }
+      const otherEvs = currentEvents.filter(ev => ev.id !== editingEventID);
+      if (!curName && otherEvs.length > 0) curName = otherEvs[0].name;
+      st.action_param = curName;
+      const evOpts = otherEvs.map(ev =>
+        `<option value="${escHtml(ev.name)}" ${ev.name === curName ? 'selected' : ''}>${escHtml(ev.name)}</option>`
+      ).join('');
+      paramControl = `<select onchange="updateMultiStepField(${idx}, 'action_param', this.value)" style="flex:1; min-width:160px; margin-right:0;">${evOpts}</select>`;
+
+    } else if (st.action_type === 'play_linein') {
+      const curDev = st.action_param || 'default';
+      st.action_param = curDev;
+      const devOpts = ['<option value="default">Default OS Microphone / Line-In</option>']
+        .concat(multiCachedInputDevs.map(d =>
+          `<option value="${escHtml(d)}" ${d === curDev ? 'selected' : ''}>${escHtml(d)}</option>`
+        )).join('');
+      paramControl = `<select onchange="updateMultiStepField(${idx}, 'action_param', this.value)" style="flex:1; min-width:160px; margin-right:0;">${devOpts}</select>`;
+
+    } else {
+      const noParam = (st.action_type === 'clean_missing' || st.action_type === 'skip_track');
+      const canBrowse = ['play_file', 'play_audio_solo', 'scan_folder', 'script', 'say_time'].includes(st.action_type);
+      const dirsOnly = (st.action_type === 'scan_folder' || st.action_type === 'say_time');
+      let displayVal = st.action_param || '';
+      if (displayVal.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(displayVal);
+          displayVal = parsed.file || parsed.path || parsed.dir || parsed.directory || parsed.url || '';
+        } catch (_) {}
+      }
+      paramControl = `
+        <input type="text" value="${escHtml(displayVal)}"
+               placeholder="${getMultiStepPlaceholder(st.action_type)}"
+               ${noParam ? 'disabled' : ''}
+               oninput="updateMultiStepField(${idx}, 'action_param', this.value)"
+               style="flex:1; min-width:140px; margin-right:0;">
+        ${canBrowse ? `<button type="button" onclick="browseMultiStepFile(${idx}, ${dirsOnly})" style="padding:5px 8px;">...</button>` : ''}`;
+    }
+
+    return `
+      <div class="multi-step-row" draggable="true"
+           ondragstart="onMultiStepDragStart(event, ${idx})"
+           ondragover="onMultiStepDragOver(event)"
+           ondragleave="onMultiStepDragLeave(event)"
+           ondrop="onMultiStepDrop(event, ${idx})"
+           ondragend="onMultiStepDragEnd()"
+           style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; background:#1c1f24; padding:8px; border:1px solid #2d323b; border-radius:5px;">
+        <span class="drag-handle" title="Drag to reorder">&#8942;&#8942;</span>
+        <span class="badge" style="min-width:22px; text-align:center;">#${idx + 1}</span>
+        <select onchange="updateMultiStepField(${idx}, 'action_type', this.value); updateMultiStepField(${idx}, 'action_param', ''); renderMultiEventSteps();" style="margin-right:0; max-width:205px;">
+          ${opts}
+        </select>
+        ${paramControl}
+        <input type="number" min="0" step="0.5" value="${st.delay_sec || ''}"
+               placeholder="Delay (s)" title="Optional pause in seconds before this step runs"
+               oninput="updateMultiStepField(${idx}, 'delay_sec', parseFloat(this.value) || 0)"
+               style="width:82px; margin-right:0;">
+        <div style="display:flex; gap:4px;">
+          <button type="button" onclick="moveMultiStep(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} style="padding:3px 7px;" title="Move Up">&uarr;</button>
+          <button type="button" onclick="moveMultiStep(${idx}, 1)" ${idx === multiEventSteps.length - 1 ? 'disabled' : ''} style="padding:3px 7px;" title="Move Down">&darr;</button>
+          <button type="button" class="danger" onclick="removeMultiStep(${idx})" style="padding:3px 7px;" title="Remove Step">&times;</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function addMultiEventStep(actionType = 'say_time', actionParam = '', delaySec = 0) {
+  multiEventSteps.push({ action_type: actionType, action_param: actionParam, delay_sec: delaySec });
+  renderMultiEventSteps();
+}
+
+function updateMultiStepField(idx, field, val) {
+  if (multiEventSteps[idx]) multiEventSteps[idx][field] = val;
+}
+
+function moveMultiStep(idx, delta) {
+  const target = idx + delta;
+  if (target < 0 || target >= multiEventSteps.length) return;
+  [multiEventSteps[idx], multiEventSteps[target]] = [multiEventSteps[target], multiEventSteps[idx]];
+  renderMultiEventSteps();
+}
+
+function removeMultiStep(idx) {
+  multiEventSteps.splice(idx, 1);
+  renderMultiEventSteps();
+}
 
 function toggleCartEditMode() {
   cartEditMode = !cartEditMode;
@@ -578,29 +853,33 @@ async function refreshStatus() {
   }
 
   const qBody = document.getElementById('queue-body');
-  const clearQBtn = document.getElementById('btn-clear-queue');
-  if (!data.queue || data.queue.length === 0) {
-    if (clearQBtn) clearQBtn.style.display = 'none';
-    const emptyMsg = isAutoPlay
-      ? 'Queue empty (playing from rotation)'
-      : 'Queue empty (Manual Queue Mode — Auto-Play is OFF)';
-    qBody.innerHTML = `<tr><td colspan="5">${emptyMsg}</td></tr>`;
-  } else {
-    if (clearQBtn) clearQBtn.style.display = 'inline-block';
-    const total = data.queue.length;
-    qBody.innerHTML = data.queue.map((item, i) => `
-      <tr>
-        <td>${i + 1}</td>
-        <td><span class="badge">${escHtml(item.category || '-')}</span></td>
-        <td>${escHtml(item.artist)}</td>
-        <td>${escHtml(item.title)}</td>
-        <td style="text-align:right; white-space:nowrap;">
-          <button type="button" onclick="moveQueueItem(${i}, -1)" ${i === 0 ? 'disabled' : ''} title="Move Up" style="padding:2px 7px;">&uarr;</button>
-          <button type="button" onclick="moveQueueItem(${i}, 1)" ${i === total - 1 ? 'disabled' : ''} title="Move Down" style="padding:2px 7px;">&darr;</button>
-          <button type="button" class="danger" onclick="removeQueueItem(${i})" title="Remove from Queue" style="padding:2px 7px;">&times;</button>
-        </td>
-      </tr>`
-    ).join('');
+  if (draggedQueueIdx === -1) {
+    if (!data.queue || data.queue.length === 0) {
+      const emptyMsg = isAutoPlay
+        ? 'Queue empty (playing from rotation)'
+        : 'Queue empty (Manual Queue Mode — Auto-Play is OFF)';
+      qBody.innerHTML = `<tr><td colspan="5">${emptyMsg}</td></tr>`;
+    } else {
+      const total = data.queue.length;
+      qBody.innerHTML = data.queue.map((item, i) => `
+        <tr draggable="true"
+            ondragstart="onQueueDragStart(event, ${i})"
+            ondragover="onQueueDragOver(event)"
+            ondragleave="onQueueDragLeave(event)"
+            ondrop="onQueueDrop(event, ${i})"
+            ondragend="onQueueDragEnd()">
+          <td style="white-space:nowrap;"><span class="drag-handle" title="Drag to reorder">&#8942;&#8942;</span>${i + 1}</td>
+          <td><span class="badge">${escHtml(item.category || '-')}</span></td>
+          <td>${escHtml(item.artist)}</td>
+          <td>${escHtml(item.title)}</td>
+          <td style="text-align:right; white-space:nowrap;">
+            <button type="button" onclick="moveQueueItem(${i}, -1)" ${i === 0 ? 'disabled' : ''} title="Move Up" style="padding:2px 7px;">&uarr;</button>
+            <button type="button" onclick="moveQueueItem(${i}, 1)" ${i === total - 1 ? 'disabled' : ''} title="Move Down" style="padding:2px 7px;">&darr;</button>
+            <button type="button" class="danger" onclick="removeQueueItem(${i})" title="Remove from Queue" style="padding:2px 7px;">&times;</button>
+          </td>
+        </tr>`
+      ).join('');
+    }
   }
   
   if (nextEventSeconds > 0) {
@@ -754,11 +1033,20 @@ function splitMinutesToUnit(mins) {
 async function loadSteps() {
   const res = await fetch('/api/rotation-steps?rotation_id=' + selectedRotID);
   currentSteps = (await res.json()) || [];
+  renderStepsTable();
+}
+
+function renderStepsTable() {
   document.getElementById('steps-body').innerHTML = currentSteps.map((s, idx) =>
-    `<tr>
-      <td>${s.step_order}</td>
-      <td>${s.category}</td>
-      <td>${s.selection_mode}</td>
+    `<tr draggable="true"
+         ondragstart="onRotStepDragStart(event, ${idx})"
+         ondragover="onRotStepDragOver(event)"
+         ondragleave="onRotStepDragLeave(event)"
+         ondrop="onRotStepDrop(event, ${idx})"
+         ondragend="onRotStepDragEnd()">
+      <td style="white-space:nowrap;"><span class="drag-handle" title="Drag to reorder">&#8942;&#8942;</span>${s.step_order}</td>
+      <td>${escHtml(s.category)}</td>
+      <td>${escHtml(s.selection_mode)}</td>
       <td>${fmtDurationMin(s.artist_repeat_min)}</td>
       <td>${fmtDurationMin(s.title_repeat_min)}</td>
       <td>${fmtDurationMin(s.track_repeat_min)}</td>
@@ -768,6 +1056,50 @@ async function loadSteps() {
       </td>
     </tr>`
   ).join('');
+}
+
+function onRotStepDragStart(e, idx) {
+  draggedRotStepIdx = idx;
+  e.dataTransfer.effectAllowed = 'move';
+}
+
+function onRotStepDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  document.querySelectorAll('#steps-body tr').forEach(r => r.classList.remove('drag-over'));
+  e.currentTarget.classList.add('drag-over');
+}
+
+function onRotStepDragLeave(e) {
+  e.currentTarget.classList.remove('drag-over');
+}
+
+async function onRotStepDrop(e, targetIdx) {
+  e.preventDefault();
+  document.querySelectorAll('#steps-body tr').forEach(r => r.classList.remove('drag-over'));
+  const fromIdx = draggedRotStepIdx;
+  draggedRotStepIdx = -1;
+  if (fromIdx < 0 || fromIdx === targetIdx) return;
+
+  const [moved] = currentSteps.splice(fromIdx, 1);
+  currentSteps.splice(targetIdx, 0, moved);
+  currentSteps.forEach((step, i) => {
+    step.step_order = i + 1;
+  });
+
+  renderStepsTable();
+
+  await fetch('/api/rotation-steps/reorder', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids: currentSteps.map(s => s.id) })
+  });
+  loadSteps();
+}
+
+function onRotStepDragEnd() {
+  draggedRotStepIdx = -1;
+  document.querySelectorAll('#steps-body tr').forEach(r => r.classList.remove('drag-over'));
 }
 
 function openAddStepModal() {
@@ -960,6 +1292,15 @@ async function updateEventFormUI() {
   } else if (at === 'play_linein') {
     pSel.style.display = 'inline-block';
     await populateInputDevices(pSel);
+  } else if (at === 'multi') {
+    const multiBox = document.getElementById('ev-multi-box');
+    if (multiBox) {
+      multiBox.style.display = (at === 'multi') ? 'block' : 'none';
+      if (at === 'multi') {
+        await ensureMultiBuilderData();
+        renderMultiEventSteps();
+      }
+    }
   }
 }
 
@@ -1040,12 +1381,11 @@ async function loadEventLogs() {
 }
 
 async function loadEvents() {
-  const [evRes, logRes, nextRes] = await Promise.all([
+  const [evRes, nextRes] = await Promise.all([
     fetch('/api/events'),
     fetch('/api/events/next')
   ]);
   currentEvents = (await evRes.json()) || [];
-  const logs = (await logRes.json()) || [];
   const nextEv = await nextRes.json();
 
   // Populate top toolbar event selector
@@ -1075,9 +1415,15 @@ async function loadEvents() {
   }
 
   document.getElementById('events-body').innerHTML = currentEvents.map((e, idx) => {
-    const paramDisplay = (e.action_type === 'set_output_gain' && e.action_param !== '')
-      ? `${e.action_param} dB`
-      : (e.action_param || '-');
+    let paramDisplay = e.action_param || '-';
+    if (e.action_type === 'set_output_gain' && e.action_param !== '') {
+      paramDisplay = `${e.action_param} dB`;
+    } else if (e.action_type === 'multi' && e.action_param.startsWith('[')) {
+      try {
+        const steps = JSON.parse(e.action_param);
+        paramDisplay = `${steps.length} step${steps.length === 1 ? '' : 's'}: ` + steps.map(s => s.action_type).join(' ? ');
+      } catch (_) {}
+    }
     const rowStyle = e.enabled ? 'cursor:pointer;' : 'cursor:pointer; opacity:0.55;';
     return `<tr style="${rowStyle}" onclick="selectEventRow(${idx})" ondblclick="editEvent(${idx})" title="Click to select, double-click to edit">
       <td>${e.enabled ? '<span class="badge" style="color:#81c995;">ON</span>' : '<span class="badge">OFF</span>'}</td>
@@ -1085,16 +1431,6 @@ async function loadEvents() {
       <td style="font-weight:600;">${escHtml(e.name)}</td>
       <td>${escHtml(e.action_type)}</td>
       <td style="max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(paramDisplay)}</td>
-    </tr>`;
-  }).join('');
-
-  document.getElementById('event-logs-body').innerHTML = logs.map(l => {
-    const color = l.status === 'ERROR' ? '#f28b82' : (l.status === 'OK' ? '#81c995' : '#b0b3b8');
-    return `<tr>
-      <td>${escHtml(l.ran_at)}</td>
-      <td>${escHtml(l.event_name)}</td>
-      <td><span class="badge" style="color:${color};">${escHtml(l.status)}</span></td>
-      <td>${escHtml(l.details || '-')}</td>
     </tr>`;
   }).join('');
 }
@@ -1138,6 +1474,8 @@ async function openAddEventModal() {
   document.getElementById('ev-scan-cat').value = '';
   document.getElementById('ev-enabled').checked = true;
   document.getElementById('btn-save-ev').textContent = 'Add Event';
+  
+  multiEventSteps = [];
 
   await updateEventFormUI();
   document.getElementById('event-modal').style.display = 'flex';
@@ -1146,7 +1484,7 @@ async function openAddEventModal() {
 function closeEventModal() {
   stopCuePreview('ev');
   editingEventID = 0;
-  setCueSpeed(prefix, '1');
+  setCueSpeed('ev', '1');
   const modal = document.getElementById('event-modal');
   if (modal) {
     modal.style.display = 'none';
@@ -1259,6 +1597,13 @@ async function editEvent(idx) {
       document.getElementById('ev-param-select').value = e.action_param || 'default';
       document.getElementById('ev-stream-dur').value = '';
     }
+  } else if (e.action_type === 'multi' && e.action_param.startsWith('[')) {
+    try {
+      multiEventSteps = JSON.parse(e.action_param) || [];
+    } catch (_) {
+      multiEventSteps = [];
+    }
+    renderMultiEventSteps();
   } else {
     document.getElementById('ev-param-text').value = e.action_param;
   }
@@ -1358,6 +1703,21 @@ async function saveEvent() {
       duration_sec: dur,
       mode: 'now'
     });
+  } else if (at === 'multi') {
+    const formatted = multiEventSteps.map(st => {
+      let p = (st.action_param || '').trim();
+      if (st.action_type === 'say_time') {
+        p = JSON.stringify({ mode: 'overlay', dir: p, duck_vol: 25 });
+      } else if (st.action_type === 'play_audio_solo' && p && !p.startsWith('{')) {
+        p = JSON.stringify({ file: p, mode: 'now' });
+      } else if (st.action_type === 'toggle_event' && p && !p.startsWith('{')) {
+        p = JSON.stringify({ event_name: p, enabled: true });
+      }
+      const out = { action_type: st.action_type, action_param: p };
+      if (st.delay_sec > 0) out.delay_sec = st.delay_sec;
+      return out;
+    });
+    actionParam = JSON.stringify(formatted);
   } else {
     actionParam = document.getElementById('ev-param-text').value.trim();
   }

@@ -201,6 +201,32 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 		}
 	})
 
+	mux.HandleFunc("/api/rotation-steps/reorder", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			IDs []int `json:"ids"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.IDs) == 0 {
+			http.Error(w, "ids required", http.StatusBadRequest)
+			return
+		}
+		tx, err := db.Begin()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		stmt, _ := tx.Prepare(`UPDATE rotation_steps SET step_order = ? WHERE id = ?`)
+		defer stmt.Close()
+		for i, id := range body.IDs {
+			_, _ = stmt.Exec(i+1, id)
+		}
+		_ = tx.Commit()
+		w.WriteHeader(http.StatusOK)
+	})
+
     mux.HandleFunc("/api/rotation-steps/test-sql", func(w http.ResponseWriter, r *http.Request) {
         var body struct{ SQL string `json:"sql"` }
   	    if json.NewDecoder(r.Body).Decode(&body) != nil || strings.TrimSpace(body.SQL) == "" {

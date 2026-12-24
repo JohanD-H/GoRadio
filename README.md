@@ -11,9 +11,10 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Sticky top navigation bar with a high-visibility studio countdown timer, live volume slider, and priority queue view.
   - **Live Broadcast Monitor Bar:** Displays real-time HTTP listener counts, external Icecast connection status, a one-click stream URL copy button, and an inline live monitor player directly on the **Live & Priority Queue** tab.
   - **Live Auto-Play Toggle & Manual Queue Mode:** Switch between continuous rotation playback (**Auto-Play: ON**) and **Manual Queue Mode** (**Auto-Play: OFF**) directly from the Live console. When turned off, the current track finishes cleanly, any manually queued tracks play through, and GoRadio pauses automatic rotation with a clear `MANUAL QUEUE` indicator.
-  - **Multi-Page Universal Cartwall (`cartwall.json`):** Create, rename, and switch between multiple named 24-pad cartwalls (e.g., per DJ or show) with custom pad colors, audio looping (`play_audio` instant overlay/bed), instant solo interruption (`play_audio_solo`), priority queuing (`queue_audio`), live streams (`play_stream`), microphone/line-in inputs (`play_linein`), or one-click triggers for saved events, external scripts, rotations, categories, time announcements, volume/output gain presets, and track skips.
+  - **Multi-Page Universal Cartwall (`cartwall.json`):** Create, rename, and switch between multiple named 24-pad cartwalls (e.g., per DJ or show) with custom pad colors, audio looping (`play_audio` instant overlay/bed), instant solo interruption (`play_audio_solo`), priority queuing (`queue_audio`), live streams (`play_stream`), microphone/line-in inputs (`play_linein`), or one-click triggers for saved events, external scripts, rotations, categories, time announcements, volume/output gain presets, and track skips. Includes a live **Edit Pads: OFF / ON** safety toggle, cue-range badges (`✂`), and instant keyboard hotkeys (`1`–`0`, `-`, `=` for Pads **1–12**; `Q`–`P`, `[`, `]` for Pads **13–24**).
+  - **Drag-and-Drop Queue & Rotation Management:** Reorder upcoming tracks in the **Priority Queue** (or remove individual items) and rearrange **Rotation Steps** via drag-and-drop (`⋮⋮`) or quick action buttons, plus press `Escape` anytime to close open editor modals.
+  - **Unified Logs Tab:** Switch between **System Console Logs** (mirroring `stdout` and `stderr` in real time with auto-scroll and `.txt` download) and **Scheduled Event Execution History** from a single toolbar.
   - **Cue-In / Cue-Out Markers & Audio Previewer:** Set precision `Start (s)` and `End (s)` cue points on audio files in Cartwall pads and Scheduled Events (with optional looping) using the built-in browser `<audio>` cue previewer featuring `0.5x`/`0.75x`/`1.0x` pitch-preserved speed control and up to `300%` Web Audio gain boost.
-  - **Live Console Logs Tab:** Mirrors `stdout` and `stderr` in real time inside the browser with color-coded highlighting, auto-scroll, selection-safe copying, and `.txt` log download.
 - **Built-In Live MP3 Broadcaster & Icecast / Shoutcast Source:**
   - **Direct HTTP Stream (`/stream.mp3`):** Streams live 44.1 kHz stereo MP3 audio (`64–320 kbps`) straight from GoRadio's web port with lowercase `icy-metaint` in-stream metadata so VLC, Sonos, Winamp, browsers, and mobile radio apps display live `Artist - Title` updates without needing an external relay server.
   - **External Icecast & Shoutcast Source Client:** Pushes encoded audio directly to external Icecast 2.4+ or Shoutcast v2 servers via HTTP `PUT` with automatic reconnection and live `/admin/metadata` track updates.
@@ -37,14 +38,14 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - **Microphone & Line-In Capture (`linein://`):** Select OS capture devices (DirectShow on Windows, PulseAudio/PipeWire on Linux, AVFoundation on macOS) in Categories, Events, or Cartwall with low-latency capture and timed return to rotation.
 - **Flexible Event Scheduler:**
   - Supports `Every X Minutes`, `Hourly`, `Even Hours`, `Odd Hours`, `Daily`, `Weekly` (multi-day), `1st Day of Month`, `Last Day of Month`, `Yearly (MM-DD)`, and `Nth Weekday of Month` (e.g., 1st Sunday of December), plus a live **Next Scheduled Event** countdown banner.
-  - **Built-in Actions:** `Say Current Time` (`Overlay`, `Pause & Resume`, or `Queue` modes), `Play Track from Category`, `Play Audio File (No Overlay)` (with optional `Start`/`End` cue points and looping), `Play Streaming Media URL`, `Play Microphone / Line-In`, `Switch Active Rotation`, `Enable / Disable Event`, `Enable / Disable Announcements`, `Set Rotation Separation`, `Set Silence Trimming`, `Scan Music Folder`, `Clean Missing Tracks`, `Set Volume`, `Set Output Gain`, and `Skip Current Track`.
+  - **Built-in Actions & Multi-Action Sequences:** Chain multiple actions together in a single event with **`Multi-Action Sequence`** (including optional per-step delays and drag-and-drop ordering), or run standalone actions: `Say Current Time` (`Overlay`, `Pause & Resume`, or `Queue` modes), `Play Track from Category`, `Play Audio File (No Overlay)` (with optional `Start`/`End` cue points and looping), `Play Streaming Media URL`, `Play Microphone / Line-In`, `Switch Active Rotation`, `Enable / Disable Event`, `Enable / Disable Announcements`, `Set Rotation Separation`, `Set Silence Trimming`, `Scan Music Folder`, `Clean Missing Tracks`, `Set Volume`, `Set Output Gain`, and `Skip Current Track`.
   - **External Script Hooks:** Runs PowerShell (`.ps1`), Batch (`.bat`), or Bash (`.sh`) scripts with optional CLI arguments, pipes live playback state (`is_playing`, `remaining_sec`, `artist`, `title`, `category`) via `stdin`, and parses JSON responses on `stdout`.
 - **Text-to-Speech (TTS) DJ Announcements (`announcements.json`):**
   - Independent `Pre` and `Post` announcement intervals (e.g., pre-announce every 3rd song, back-announce every 5th song with a full list of `%recent_tracks%`).
   - Supports `Random` or `Sequential` template rotation and `Overlay` (auto-ducking music volume) or `Separate` playback styles.
   - Works out of the box with built-in OS speech engines (Windows SAPI5 / RHVoice, Linux `RHVoice-test` / `espeak-ng`, macOS `say`) or any custom CLI tool such as Balabolka (`balcon.exe`).
 - **Play History, Top Tracks & CSV Reporting:**
-  - Filter **Recently Played** logs by date range (**All Time**, **Today**, **Last 7 Days**, **Last 30 Days**, or custom **From / To** dates), category, and row limit (`25` to `5,000` entries), and filter **Most Played Tracks** by category and limit (`25` to `500`).
+  - Switch between **Play History** and **Top Played Tracks** from the top toolbar, filter by date range, category and limit (`25` to `500`).
   - One-click **Export .csv** downloads filtered play logs or top-track reports with the selected category and date range automatically embedded in the filename (ideal for music licensing and ASCAP/BMI reporting).
 - **Portable Backup & Transfer:**
   - One-click JSON export/import in the Web UI transfers all Station Settings, Equalizer curves, DJ Announcements, Categories, Rotations, Scheduled Events, and Cartwalls cleanly across machines or operating systems.
@@ -98,9 +99,9 @@ Open your browser to **`http://localhost:8080`** (or the port configured in `con
 GoRadio can broadcast directly to listeners on your local network or internet while simultaneously pushing your feed to an external Icecast or Shoutcast server:
 
 1. Open the **Settings** tab in the Web UI and ensure **Audio Engine** is set to **FFmpeg (Built-in PCM - Recommended)**.
-2. Under **Live Streaming & Icecast / Shoutcast Output**, check **Enable Live Streaming**, choose your MP3 bitrate (`128 kbps` default), enter your **Station Name** and **Genre**, and click **Save Streaming Settings**.
+2. Under **Live Streaming & Icecast / Shoutcast Output**, check **Enable Live Streaming**, choose your MP3 bitrate (`128 kbps` default), enter your **Station Name** and **Genre**, and click **Save All Settings**.
 3. Open **`http://<goradio-ip>:8080/stream.mp3`** in VLC, a web browser, or any internet radio player (or click **Listen Live** on the **Live & Priority Queue** tab).
-4. *(Optional)* Check **Push to External Icecast / Shoutcast Server**, enter your server host (e.g., `127.0.0.1`), port (`8000`), mountpoint (`/stream.mp3`), source user (`source`), and source password, then click **Save Streaming Settings**.
+4. *(Optional)* Check **Push to External Icecast / Shoutcast Server**, enter your server host (e.g., `127.0.0.1`), port (`8000`), mountpoint (`/stream.mp3`), source user (`source`), and source password, then click **Save All Settings** in the top Settings toolbar.
 5. *(Optional)* For headless Linux servers, Docker containers, or Raspberry Pis with no physical audio hardware, set **Audio Device** to **None / Headless (Stream Only)** in **Settings**, save, and click **Restart Server**.
 
 ---
@@ -139,9 +140,8 @@ GoRadio automatically generates its configuration files on first launch (see `co
 
 To back up your setup or migrate to another machine (including cross-OS moves such as Windows to Linux/Raspberry Pi):
 
-1. Open the **Settings** tab and scroll to **Backup & Transfer Settings**.
-2. Click **Export All Settings (.json)** to download a portable `goradio-backup.json` bundle containing your `config.json` (including EQ curves and streaming settings), `announcements.json`, Categories, Rotations (including Custom SQL rules), Scheduled Events, and Cartwalls.
-3. On the destination machine, scan your music folders into the local `radio.db`, open **Settings**, and click **Import Settings (.json)**. Category IDs are mapped automatically by name so all rotation steps and events link cleanly to the destination library.
+1. Open the **Settings** tab and click **Export (.json)** in the top Settings toolbar to download a portable `goradio-backup.json` bundle containing your `config.json` (including EQ curves and streaming settings), `announcements.json`, Categories, Rotations (including Custom SQL rules), Scheduled Events, and Cartwalls.
+2. On the destination machine, scan your music folders into the local `radio.db`, open **Settings**, and click **Import (.json)** in the top Settings toolbar. Category IDs are mapped automatically by name so all rotation steps and events link cleanly to the destination library.
 
 ---
 
@@ -203,6 +203,14 @@ To prevent network delays or TTS rendering from stalling playback at the top of 
 ## Building from Source
 
 GoRadio is written in pure Go and can be cross-compiled for Windows, Linux, and macOS from any platform without external C dependencies (`CGO_ENABLED=0`). All commands below include `-ldflags="-s -w"` to strip debug symbols and minimize binary size—ideal for space-constrained devices like the Raspberry Pi.
+
+### Running Unit Tests
+
+To verify queue reordering, event schedule evaluation, multi-action sequences, rotation step ordering, and backup export/import round-trips using an isolated in-memory SQLite database:
+
+```bash
+go test -v ./...
+```
 
 ### Windows (PowerShell)
 Using PowerShell subshells (`& { ... }`) ensures environment variables do not persist in your terminal session after building:
