@@ -2,7 +2,7 @@
 
 A lightweight, cross-platform radio broadcast automation system written in Go—inspired by RadioDJ. GoRadio compiles into a single standalone executable with an embedded web interface, SQLite database, flexible rotation engine, scheduled events, time announcements, text-to-speech (TTS) DJ voiceovers, a 10-band graphic equalizer, and a built-in MP3/Icecast streaming server.
 
-**[View Source Code on GitHub](https://https://github.com/JohanD-H/GoRadio)** · **[Download Releases](https://https://github.com/JohanD-H/GoRadio/releases)** · **[Report an Issue](https://https://github.com/JohanD-H/GoRadio/issues)**
+**[View Source Code on GitHub](https://github.com/JohanD-H/GoRadio)** · **[Download Releases](https://github.com/JohanD-H/GoRadio/releases)** · **[Report an Issue](https://github.com/JohanD-H/GoRadio/issues)**
 
 ---
 
