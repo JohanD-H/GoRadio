@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
     "strings"
+    "syscall"
     "sync/atomic"
 	"time"
 )
@@ -107,4 +108,19 @@ func sendMPVCommand(sockPath, jsonCmd string) error {
 	defer conn.Close()
 	_, err = conn.Write([]byte(jsonCmd + "\n"))
 	return err
+}
+
+func applyProcessPriority(level string) {
+	nice := 0
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "above_normal", "abovenormal":
+		nice = -5
+	case "high":
+		nice = -10
+	}
+	_ = syscall.Setpriority(syscall.PRIO_PROCESS, 0, nice)
+}
+
+func inheritParentPriority(cmd *exec.Cmd) {
+	// Linux and macOS child processes automatically inherit the parent's nice priority
 }

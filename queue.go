@@ -148,15 +148,18 @@ func (p *PlayerEngine) PlayClips(items []QueueItem, deviceName string, vol int) 
 		)
 
 		cmd := exec.Command("ffmpeg", args...)
+		inheritParentPriority(cmd)
 		stdout, err := cmd.StdoutPipe()
-		if err == nil && cmd.Start() == nil {
-			if strings.EqualFold(deviceName, "none") || strings.EqualFold(deviceName, "null") {
-				globalStreamer.PlayVoiceStream(stdout, func() int { return vol })
-			} else {
-				_ = playPCMStreamBus(stdout, deviceName, func() int { return vol }, func() bool { return false }, 1)
+		if err == nil {
+			if err := cmd.Start(); err == nil {
+				if strings.EqualFold(deviceName, "none") || strings.EqualFold(deviceName, "null") {
+					globalStreamer.PlayVoiceStream(stdout, func() int { return vol })
+				} else {
+					_ = playPCMStreamBus(stdout, deviceName, func() int { return vol }, func() bool { return false }, 1)
+				}
+				_ = cmd.Wait()
+				return
 			}
-			_ = cmd.Wait()
-			return
 		}
 	}
 

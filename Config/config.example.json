@@ -26,5 +26,6 @@
   "icecast_user": "source",
   "icecast_password": "",
   "eq_enabled": false,
-  "eq_bands": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  "eq_bands": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  "process_priority": "above_normal"
 }

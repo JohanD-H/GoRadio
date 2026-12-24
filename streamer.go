@@ -338,6 +338,7 @@ func (sb *StreamBroadcaster) StartOrReload(cfg AppConfig) {
 				"-flush_packets", "1",
 				"-f", "mp3", "pipe:1",
 			)
+            inheritParentPriority(cmd)
 			stdin, err := cmd.StdinPipe()
 			if err != nil {
 				time.Sleep(2 * time.Second)

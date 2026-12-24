@@ -134,6 +134,7 @@ func (b *FFmpegPCMBackend) Play(filePath string, offsetSec float64, endSec float
 	args = append(args, "-f", "s16le", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", "pipe:1")
 
 	cmd := exec.Command("ffmpeg", args...)
+    inheritParentPriority(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
@@ -323,9 +324,8 @@ func (m *MPVBackend) Play(filePath string, offsetSec float64, endSec float64, si
 	}
 	args = append(args, targetInput)
 
-	args = append(args, filePath)
-
 	cmd := exec.Command("mpv", args...)
+    inheritParentPriority(cmd)
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
 	if err := cmd.Start(); err != nil {

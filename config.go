@@ -36,6 +36,7 @@ type AppConfig struct {
 	IcecastPassword    string    `json:"icecast_password"`
 	EQEnabled          bool      `json:"eq_enabled"`
 	EQBands            []float64 `json:"eq_bands"` // 10 ISO bands: 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz (-12 to +12 dB)
+    ProcessPriority    string    `json:"process_priority"` // "normal" (default), "above_normal", or "high"
 }
 
 func loadConfig(path string) AppConfig {

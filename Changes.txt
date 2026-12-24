@@ -51,6 +51,8 @@ Reworked the WebUI, so there is less clutter and all tabs have a consisten layou
 Added the multi-event option in the Events tab.
 Added drag-and-drop into the Rotation Steps, Priority Queue, and Multi-Action Events
 Additional scheduler tests
+Updated README.MD
+Added process priority in Settings
 
 To implement:
 

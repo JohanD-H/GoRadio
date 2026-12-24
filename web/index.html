@@ -958,6 +958,13 @@
       <label title="Boosts output volume for quiet USB FM transmitters with built-in peak limiting (0 to +24 dB)">Output Gain (dB):
         <input id="cfg-gain-db" type="number" min="0" max="24" step="1" value="0" style="width:70px;">
       </label>
+      <label title="Raises OS CPU priority for GoRadio and child FFmpeg/MPV audio processes to prevent dropouts">Process Priority:
+        <select id="cfg-priority">
+          <option value="normal">Normal (Default)</option>
+          <option value="above_normal">Above Normal (Recommended)</option>
+          <option value="high">High</option>
+        </select>
+      </label>
     </div>
   </div>
 

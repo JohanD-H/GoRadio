@@ -523,6 +523,7 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 			cfg := loadConfig("config.json") // preserve fields not in the Settings form (like Volume)
 			if json.NewDecoder(r.Body).Decode(&cfg) == nil {
 				saveConfig("config.json", cfg)
+                applyProcessPriority(cfg.ProcessPriority)
                 globalStreamer.StartOrReload(cfg)
                 engine.mu.Lock()
                 if mpvB, ok := engine.backend.(*MPVBackend); ok {
@@ -987,6 +988,7 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 		curCfg := loadConfig("config.json")
 		bundle.Config.DBPath = curCfg.DBPath
 		saveConfig("config.json", bundle.Config)
+		applyProcessPriority(bundle.Config.ProcessPriority)
 		saveAnnouncements("announcements.json", bundle.Announcements)
 
 		// Reload live streamer and MPV EQ so imported settings take effect immediately

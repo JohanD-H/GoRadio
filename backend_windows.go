@@ -24,6 +24,18 @@ var (
 	procWaveOutClose        = winmm.NewProc("waveOutClose")
 	procWaveOutGetNumDevs   = winmm.NewProc("waveOutGetNumDevs")
 	procWaveOutGetDevCapsW  = winmm.NewProc("waveOutGetDevCapsW")
+
+	kernel32             = syscall.NewLazyDLL("kernel32.dll")
+	procGetCurrentProc   = kernel32.NewProc("GetCurrentProcess")
+    
+	procGetPriorityClass = kernel32.NewProc("GetPriorityClass")
+	procSetPriorityClass = kernel32.NewProc("SetPriorityClass")
+)
+
+const (
+	normalPriorityClass      = 0x00000020
+	aboveNormalPriorityClass = 0x00008000
+	highPriorityClass        = 0x00000080
 )
 
 type waveFormatEx struct {
@@ -68,6 +80,30 @@ var mpvPipeSeq atomic.Uint64
 
 func defaultMPVIPCPath() string {
 	return fmt.Sprintf(`\\.\pipe\goradio-mpv-%d-%d`, os.Getpid(), mpvPipeSeq.Add(1))
+}
+
+func applyProcessPriority(level string) {
+	var flag uintptr = normalPriorityClass
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "above_normal", "abovenormal":
+		flag = aboveNormalPriorityClass
+	case "high":
+		flag = highPriorityClass
+	}
+	hProc, _, _ := procGetCurrentProc.Call()
+	_, _, _ = procSetPriorityClass.Call(hProc, flag)
+}
+
+func inheritParentPriority(cmd *exec.Cmd) {
+	hProc, _, _ := procGetCurrentProc.Call()
+	prioClass, _, _ := procGetPriorityClass.Call(hProc)
+	if prioClass == 0 {
+		return
+	}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= uint32(prioClass)
 }
 
 func resolveWaveOutDeviceID(deviceName string) uintptr {

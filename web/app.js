@@ -2367,6 +2367,8 @@ async function loadSettings() {
   document.getElementById('cfg-icecast-mount').value = cfg.icecast_mount || '/stream.mp3';
   document.getElementById('cfg-icecast-user').value = cfg.icecast_user || 'source';
   document.getElementById('cfg-icecast-pass').value = cfg.icecast_password || '';
+  
+  document.getElementById('cfg-priority').value = cfg.process_priority || 'normal';
 
   await refreshTTSVoices(cfg.tts_voice || '');
   document.getElementById('cfg-dirty-badge').style.display = 'none';
@@ -2804,6 +2806,8 @@ async function saveSettings(silent = false) {
   cfg.icecast_mount = document.getElementById('cfg-icecast-mount').value.trim() || '/stream.mp3';
   cfg.icecast_user = document.getElementById('cfg-icecast-user').value.trim() || 'source';
   cfg.icecast_password = document.getElementById('cfg-icecast-pass').value;
+
+  cfg.process_priority = document.getElementById('cfg-priority').value || 'normal';
 
   isAutoPlay = !!cfg.auto_play;
   renderAutoPlayButton();

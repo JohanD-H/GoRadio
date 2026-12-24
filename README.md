@@ -34,6 +34,7 @@ A lightweight, cross-platform radio broadcast automation system written in Go—
   - Configurable **Crossfading** (`0–15s`) for smooth, gap-free transitions between music tracks while automatically bypassing short jingles, spoken announcements, news, and weather bulletins.
   - Live volume control (`0–100%`) persisted across restarts, seamless mid-track Pause/Resume, and visual end-of-track countdown warnings.
   - Optional real-time **Start Silence** and **End Silence** trimming (`silenceremove`) with adjustable dB threshold.
+  - **OS Process Priority Control (`Normal`, `Above Normal`, `High`):** Elevates GoRadio's OS CPU priority class (and automatically propagates it to all child `ffmpeg` and `mpv` audio decoder/encoder subprocesses) to prevent audio dropouts on older or lower-power CPUs.
 - **Output Gain Boost (`0–24 dB`) with Peak Limiter:** Applies real-time dB amplification (`volume` + `alimiter` at `0.98`) across music tracks, DJ voiceovers, time announcements, and cartwall pads—ideal for driving low-output USB DACs or FM transmitters without digital clipping.
 - **Live Streaming Media URLs & Microphone / Line-In Inputs:**
   - **Streaming Media URLs (`http://` / `https://`):** Add Icecast, Shoutcast, or HLS relays directly into any Category (including creating new categories inline) or trigger them from Scheduled Events and Cartwall pads with automatic HTTP reconnection, `-clean` protection, and configurable max-duration cutoffs across both FFmpeg and MPV.
@@ -125,7 +126,7 @@ GoRadio can broadcast directly to listeners on your local network or internet wh
 
 GoRadio automatically generates its configuration files on first launch (see `config.example.json` and `announcements.example.json` for reference), and all settings can also be edited directly from the **Settings** and **Equalizer** tabs in the Web UI:
 
-- **`config.json`**: Stores database path, audio engine (`ffmpeg` or `mpv`), audio output device (`""` for OS default, `"none"` for headless stream-only), crossfade duration, web port, auto-play behavior, multi-artist repeat splitting, master volume, output gain boost (`output_gain_db`), 10-band equalizer state (`eq_enabled`, `eq_bands`), `SayTime` folder path, TTS executable/arguments/voice, silence trimming thresholds, and live streaming / Icecast settings (`stream_enabled`, `stream_bitrate`, `stream_name`, `stream_genre`, `icecast_enabled`, `icecast_host`, `icecast_port`, `icecast_mount`, `icecast_user`, `icecast_password`).
+- **`config.json`**: Stores database path, audio engine (`ffmpeg` or `mpv`), audio output device (`""` for OS default, `"none"` for headless stream-only), crossfade duration, process_priority ("normal", "above_normal", or "high"), web port, auto-play behavior, multi-artist repeat splitting, master volume, output gain boost (`output_gain_db`), 10-band equalizer state (`eq_enabled`, `eq_bands`), `SayTime` folder path, TTS executable/arguments/voice, silence trimming thresholds, and live streaming / Icecast settings (`stream_enabled`, `stream_bitrate`, `stream_name`, `stream_genre`, `icecast_enabled`, `icecast_host`, `icecast_port`, `icecast_mount`, `icecast_user`, `icecast_password`).
 - **`cartwall.json`**: Stores named multi-page Cartwall configurations, pad labels, custom colors, action types/parameters, and audio loop settings.
 - **`announcements.json`**: Stores DJ voice announcement templates, `Pre`/`Post` frequencies, category filters, and ducking volume.
 
@@ -285,6 +286,7 @@ Create `/etc/systemd/system/goradio.service` (replace `youruser` and `/opt/gorad
     Restart=always
     RestartSec=3
     KillSignal=SIGINT
+    LimitNICE=-10
 
     [Install]
     WantedBy=multi-user.target

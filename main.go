@@ -82,6 +82,7 @@ func main() {
 	if *port > 0 {
 		cfg.WebPort = *port
 	}
+    applyProcessPriority(cfg.ProcessPriority)
 
 	if *deleteDB {
 		if err := os.Remove(cfg.DBPath); err != nil && !os.IsNotExist(err) {
