@@ -1,0 +1,134 @@
+---
+---
+
+@import "{{ site.theme }}";
+
+/* ============================================================================
+   GoRadio Dark Studio Theme Override for Cayman
+   ============================================================================ */
+
+body {
+  background-color: #121417;
+  color: #e4e6eb;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Header Banner */
+.page-header {
+  background-color: #1c1f24;
+  background-image: linear-gradient(135deg, #121417 0%, #1c1f24 60%, #16263d 100%);
+  border-bottom: 1px solid #2d323b;
+  padding: 2.5rem 1.5rem;
+}
+
+.project-name {
+  color: #ffffff;
+}
+
+.project-tagline {
+  color: #b0b3b8;
+  opacity: 1;
+}
+
+.page-header .btn {
+  background-color: #1c1f24;
+  border: 1px solid #3b424e;
+  color: #e4e6eb;
+  border-radius: 6px;
+}
+
+.page-header .btn:hover {
+  background-color: #1a73e8;
+  border-color: #1a73e8;
+  color: #ffffff;
+}
+
+/* Main Content Area */
+.main-content {
+  max-width: 980px;
+}
+
+.main-content h1,
+.main-content h2,
+.main-content h3,
+.main-content h4 {
+  color: #8ab4f8;
+  border-bottom-color: #2d323b;
+}
+
+.main-content a {
+  color: #8ab4f8;
+}
+
+.main-content a:hover {
+  color: #aecbfa;
+  text-decoration: underline;
+}
+
+.main-content hr {
+  background-color: #2d323b;
+}
+
+/* Inline Code & Code Blocks */
+.main-content code {
+  background-color: #1c1f24;
+  color: #81c995;
+  border: 1px solid #2d323b;
+  border-radius: 4px;
+  padding: 0.15em 0.4em;
+}
+
+.main-content pre {
+  background-color: #1c1f24;
+  border: 1px solid #2d323b;
+  border-radius: 8px;
+}
+
+.main-content pre > code {
+  background-color: transparent;
+  border: none;
+  color: #e4e6eb;
+  padding: 0;
+}
+
+/* Tables (Cross-Compile & Command-Line Flags) */
+.main-content table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  background-color: #1c1f24;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #2d323b;
+}
+
+.main-content table th {
+  background-color: #252930;
+  color: #8ab4f8;
+  border: 1px solid #2d323b;
+  font-weight: 600;
+}
+
+.main-content table td {
+  border: 1px solid #2d323b;
+  color: #e4e6eb;
+}
+
+.main-content table tr:nth-child(even) {
+  background-color: #171a1f;
+}
+
+/* Blockquotes & Notes */
+.main-content blockquote {
+  background-color: #1c1f24;
+  border-left: 4px solid #1a73e8;
+  color: #b0b3b8;
+  padding: 0.8rem 1.2rem;
+  border-radius: 0 6px 6px 0;
+}
+
+/* Footer */
+.site-footer {
+  border-top: 1px solid #2d323b;
+  color: #80868b;
+}
