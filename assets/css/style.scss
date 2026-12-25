@@ -114,6 +114,10 @@ body {
   color: #e4e6eb;
 }
 
+.main-content > h1:first-child {
+  display: none;
+}
+
 .main-content table tr:nth-child(even) {
   background-color: #171a1f;
 }
