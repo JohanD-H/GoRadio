@@ -132,3 +132,132 @@ body {
   border-top: 1px solid #2d323b;
   color: #80868b;
 }
+
+/* Sticky Table of Contents Bar */
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 64px;
+}
+
+.toc-bar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background-color: #121417;
+  border-bottom: 1px solid #2d323b;
+  padding: 10px 16px;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.toc-bar a {
+  background-color: #1c1f24;
+  border: 1px solid #2d323b;
+  color: #e4e6eb;
+  padding: 5px 12px;
+  border-radius: 5px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.toc-bar a:hover {
+  background-color: #1a73e8;
+  border-color: #1a73e8;
+  color: #ffffff;
+}
+
+/* ============================================================================
+   Rouge Syntax Highlighting (Dark Studio Theme for JSON, Bash, PowerShell)
+   ============================================================================ */
+
+.main-content .highlight {
+  background-color: #1c1f24;
+  border-radius: 8px;
+}
+
+.main-content .highlight pre {
+  background-color: #1c1f24;
+  color: #e4e6eb;
+}
+
+/* Comments */
+.highlight .c,
+.highlight .c1,
+.highlight .cm,
+.highlight .cp,
+.highlight .cs {
+  color: #80868b;
+  font-style: italic;
+}
+
+/* Keywords, Booleans & Constants (true, false, null) */
+.highlight .k,
+.highlight .kc,
+.highlight .kd,
+.highlight .kn,
+.highlight .kp,
+.highlight .kr,
+.highlight .kt {
+  color: #c58af9;
+  font-weight: 600;
+}
+
+/* JSON Keys & Property Names */
+.highlight .nt,
+.highlight .na,
+.highlight .nl {
+  color: #8ab4f8;
+}
+
+/* Strings */
+.highlight .s,
+.highlight .s1,
+.highlight .s2,
+.highlight .sb,
+.highlight .sc,
+.highlight .sd,
+.highlight .se,
+.highlight .sh,
+.highlight .si,
+.highlight .sx,
+.highlight .sr,
+.highlight .ss {
+  color: #81c995;
+}
+
+/* Numbers */
+.highlight .m,
+.highlight .mf,
+.highlight .mh,
+.highlight .mi,
+.highlight .mo,
+.highlight .il {
+  color: #fde293;
+}
+
+/* Variables & Flags ($env:GOOS, -ldflags, etc.) */
+.highlight .nv,
+.highlight .vc,
+.highlight .vg,
+.highlight .vi,
+.highlight .nb {
+  color: #f6aea9;
+}
+
+/* Operators & Punctuation */
+.highlight .o,
+.highlight .ow,
+.highlight .p {
+  color: #b0b3b8;
+}
+
+/* Errors (suppress jarring red boxes on PowerShell/Bash tokens) */
+.highlight .err {
+  color: #e4e6eb;
+  background-color: transparent;
+}

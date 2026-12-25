@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="{{ site.lang | default: "en-US" }}">
+  <head>
+    <meta charset="UTF-8">
+    <title>{{ page.title | default: site.title }}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#121417">
+    <link rel="stylesheet" href="{{ '/assets/css/style.css?v=' | append: site.github.build_revision | relative_url }}">
+  </head>
+  <body>
+    <header class="page-header" role="banner">
+      <h1 class="project-name">{{ page.title | default: site.title | default: site.github.repository_name }}</h1>
+      <h2 class="project-tagline">{{ page.description | default: site.description | default: site.github.project_tagline }}</h2>
+      {% if site.github.is_project_page %}
+        <a href="{{ site.github.repository_url }}" class="btn">View on GitHub</a>
+        <a href="{{ site.github.repository_url }}/releases" class="btn">Download Releases</a>
+      {% endif %}
+    </header>
+
+    <!-- STICKY TABLE OF CONTENTS BAR -->
+    <nav id="goradio-toc" class="toc-bar" aria-label="Section Navigation"></nav>
+
+    <main id="content" class="main-content" role="main">
+      {{ content }}
+
+      <footer class="site-footer">
+        <span class="site-footer-credits">
+          <a href="{{ site.github.repository_url }}">GoRadio Automation</a> &mdash; Open-Source Broadcast Automation in Go
+        </span>
+      </footer>
+    </main>
+
+    <script>
+      document.addEventListener('DOMContentLoaded', () => {
+        const toc = document.getElementById('goradio-toc');
+        const headings = document.querySelectorAll('.main-content h2');
+        if (!toc || headings.length === 0) return;
+
+        headings.forEach(h => {
+          if (!h.id) {
+            h.id = h.textContent.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+          }
+          const link = document.createElement('a');
+          link.href = '#' + h.id;
+          link.textContent = h.textContent;
+          toc.appendChild(link);
+        });
+      });
+    </script>
+  </body>
+</html>
