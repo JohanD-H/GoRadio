@@ -1,0 +1,8 @@
+title: GoRadio Automation
+description: Lightweight, cross-platform radio broadcast automation system written in Go.
+remote_theme: just-the-docs/just-the-docs
+color_scheme: dark
+
+aux_links:
+  "View on GitHub":
+    - "https://github.com"
