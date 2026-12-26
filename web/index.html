@@ -95,15 +95,18 @@
 
   <!-- MATCHING ACTION BAR -->
   <div class="settings-toolbar">
-    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-      <input id="new-rot-name" type="text" placeholder="New rotation name..." style="width:190px; margin-right:0;">
-      <button class="primary" type="button" onclick="createRotation()">+ Create</button>
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <button id="btn-save-settings" class="primary" type="button" onclick="saveAllSettings()">Save All Settings</button>
+      <button type="button" onclick="window.location.href='/api/backup/export'">Export (.json)</button>
+      <input id="import-file" type="file" accept=".json" style="display:none;" onchange="importBackup(this)">
+      <button type="button" onclick="document.getElementById('import-file').click()">Import (.json)</button>
+      <span id="cfg-loading-badge" class="badge" style="display:none; color:#8ab4f8;">Loading settings...</span>
+      <span id="cfg-dirty-badge" class="badge" style="display:none; color:#fbbc04;">Unsaved changes</span>
+      <span id="cfg-restart-badge" class="badge" style="display:none; color:#fbbc04;">Restart required</span>
     </div>
-    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-      <select id="rot-manage-select" onchange="onManageRotSelect()" style="min-width:180px; margin-right:0;"></select>
-      <button id="btn-rot-activate" class="primary" type="button" onclick="activateSelectedRotation()">Set Active</button>
-      <button type="button" onclick="renameSelectedRotation()">Rename</button>
-      <button id="btn-rot-delete" class="danger" type="button" onclick="deleteSelectedRotation()">Delete</button>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <button id="btn-restart" type="button" onclick="restartServer()">Restart Server</button>
+      <button class="danger" type="button" onclick="shutdownServer()">Shutdown Server</button>
     </div>
   </div>
 
@@ -960,6 +963,7 @@
       </label>
       <label title="Raises OS CPU priority for GoRadio and child FFmpeg/MPV audio processes to prevent dropouts">Process Priority:
         <select id="cfg-priority">
+          <option value="" disabled selected>Loading...</option>
           <option value="normal">Normal (Default)</option>
           <option value="above_normal">Above Normal (Recommended)</option>
           <option value="high">High</option>
