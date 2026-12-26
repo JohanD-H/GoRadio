@@ -802,8 +802,8 @@
     </div>
     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
       <button type="button" onclick="refreshActiveLogView()">Refresh</button>
-      <button id="btn-log-download" type="button" onclick="downloadConsoleLogs()">Download (.txt)</button>
-      <button id="btn-log-clear" class="danger" type="button" onclick="clearConsoleLogs()">Clear Logs</button>
+      <button id="btn-log-download" type="button" onclick="downloadActiveLogs()">Download (.txt)</button>
+      <button id="btn-log-clear" class="danger" type="button" onclick="clearActiveLogs()">Clear Logs</button>
     </div>
   </div>
 
@@ -816,17 +816,19 @@
   <!-- VIEW 2: SCHEDULED EVENT LOGS -->
   <div id="log-panel-events" class="card" style="display:none;">
     <h2 style="margin-bottom:8px;">Scheduled Event Execution History</h2>
-    <table>
-      <thead>
-        <tr>
-          <th style="width:165px;">Time</th>
-          <th>Event</th>
-          <th style="width:85px;">Status</th>
-          <th>Details</th>
-        </tr>
-      </thead>
-      <tbody id="event-logs-body"></tbody>
-    </table>
+    <div id="event-log-box" style="background:#121417; border:1px solid #2d323b; border-radius:6px; height:440px; overflow-y:auto;">
+      <table style="margin-top:0;">
+        <thead style="position:sticky; top:0; background:#1c1f24; z-index:2;">
+          <tr>
+            <th style="width:165px;">Time</th>
+            <th>Event</th>
+            <th style="width:85px;">Status</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody id="event-logs-body"></tbody>
+      </table>
+    </div>
   </div>
 
 </div>

@@ -54,6 +54,8 @@ Additional scheduler tests
 Updated README.MD
 Added process priority in Settings
 The multi-event option did not clear on exit, and the enable/disable event option had no Enable or Disable field.
+The Settings page dims until all settings are loaded.
+Make the Event log work like the Console log (top-down with scroll bar).
 
 To implement:
 

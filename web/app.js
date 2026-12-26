@@ -7,6 +7,8 @@ let editingEventID = 0;
 let currentEvents = [];
 let nextEventAtLabel = '';
 let nextEventSeconds = -1;
+let cachedEventLogs = [];
+
 let allCategories = [];
 let mgrPage = 1;
 let mgrTotal = 0;
@@ -1367,10 +1369,8 @@ function switchLogView(view) {
   document.getElementById('log-panel-console').style.display = isConsole ? 'block' : 'none';
   document.getElementById('log-panel-events').style.display = isConsole ? 'none' : 'block';
 
-  // Hide console-only controls when viewing Event Logs
-  document.getElementById('log-autoscroll-wrap').style.display = isConsole ? 'inline-flex' : 'none';
-  document.getElementById('btn-log-download').style.display = isConsole ? 'inline-block' : 'none';
-  document.getElementById('btn-log-clear').style.display = isConsole ? 'inline-block' : 'none';
+  const dlBtn = document.getElementById('btn-log-download');
+  if (dlBtn) dlBtn.textContent = isConsole ? 'Download (.txt)' : 'Download (.csv)';
 
   refreshActiveLogView();
 }
@@ -1388,14 +1388,18 @@ async function loadEventLogs() {
   const res = await fetch('/api/event-logs');
   const logs = (await res.json()) || [];
   const tbody = document.getElementById('event-logs-body');
+  const box = document.getElementById('event-log-box');
   if (!tbody) return;
 
-  if (logs.length === 0) {
+  // Store chronologically (oldest at top, newest at bottom)
+  cachedEventLogs = logs.slice().reverse();
+
+  if (cachedEventLogs.length === 0) {
     tbody.innerHTML = '<tr><td colspan="4" style="color:#80868b;">No event executions logged yet.</td></tr>';
     return;
   }
 
-  tbody.innerHTML = logs.map(l => {
+  tbody.innerHTML = cachedEventLogs.map(l => {
     const color = l.status === 'ERROR' ? '#f28b82' : (l.status === 'OK' ? '#81c995' : '#b0b3b8');
     return `<tr>
       <td>${escHtml(l.ran_at)}</td>
@@ -1404,6 +1408,45 @@ async function loadEventLogs() {
       <td>${escHtml(l.details || '-')}</td>
     </tr>`;
   }).join('');
+
+  if (box && document.getElementById('log-autoscroll')?.checked) {
+    box.scrollTop = box.scrollHeight;
+  }
+}
+
+function downloadActiveLogs() {
+  const view = document.getElementById('log-view-select')?.value || 'console';
+  if (view === 'console') {
+    downloadConsoleLogs();
+    return;
+  }
+
+  // Export Event Logs as CSV
+  const escCSV = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = ['Time,Event,Status,Details'];
+  cachedEventLogs.forEach(l => {
+    lines.push([escCSV(l.ran_at), escCSV(l.event_name), escCSV(l.status), escCSV(l.details || '')].join(','));
+  });
+
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `goradio-event-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function clearActiveLogs() {
+  const view = document.getElementById('log-view-select')?.value || 'console';
+  if (view === 'console') {
+    await clearConsoleLogs();
+    return;
+  }
+
+  if (!confirm('Clear all scheduled event execution logs?')) return;
+  await post('/api/event-logs/clear');
+  await loadEventLogs();
 }
 
 async function loadEvents() {
@@ -2946,9 +2989,8 @@ document.addEventListener('keydown', (e) => {
 
 setInterval(refreshStatus, 1000);
 setInterval(() => {
-  if (document.getElementById('tab-logs')?.classList.contains('active') &&
-      (document.getElementById('log-view-select')?.value || 'console') === 'console') {
-    loadConsoleLogs();
+  if (document.getElementById('tab-logs')?.classList.contains('active')) {
+    refreshActiveLogView();
   }
 }, 2000);
 loadCartwall();

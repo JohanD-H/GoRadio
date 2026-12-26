@@ -679,6 +679,15 @@ func registerAdminRoutes(mux *http.ServeMux, db *sql.DB, engine *PlayerEngine, s
 		writeJSON(w, list)
 	})
     
+	mux.HandleFunc("/api/event-logs/clear", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		_, _ = db.Exec(`DELETE FROM event_logs`)
+		w.WriteHeader(http.StatusOK)
+	})
+
 	mux.HandleFunc("/api/volume", func(w http.ResponseWriter, r *http.Request) {
 		vol, err := strconv.Atoi(r.URL.Query().Get("val"))
 		if err == nil {
