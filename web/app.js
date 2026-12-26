@@ -255,18 +255,30 @@ function renderMultiEventSteps() {
         </select>`;
 
     } else if (st.action_type === 'toggle_event') {
-      let curName = st.action_param || '';
-      if (curName.startsWith('{')) {
-        try { curName = JSON.parse(curName).event_name || ''; } catch (_) {}
+      let curName = '';
+      let curEnabled = false;
+      if (st.action_param && st.action_param.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(st.action_param);
+          curName = parsed.event_name || '';
+          curEnabled = !!parsed.enabled;
+        } catch (_) {}
+      } else {
+        curName = st.action_param || '';
       }
       const otherEvs = currentEvents.filter(ev => ev.id !== editingEventID);
       if (!curName && otherEvs.length > 0) curName = otherEvs[0].name;
-      st.action_param = curName;
+      st.action_param = JSON.stringify({ event_name: curName, enabled: curEnabled });
+
       const evOpts = otherEvs.map(ev =>
         `<option value="${escHtml(ev.name)}" ${ev.name === curName ? 'selected' : ''}>${escHtml(ev.name)}</option>`
       ).join('');
-      paramControl = `<select onchange="updateMultiStepField(${idx}, 'action_param', this.value)" style="flex:1; min-width:160px; margin-right:0;">${evOpts}</select>`;
-
+      paramControl = `
+        <select onchange="updateMultiToggleEvent(${idx}, this.value, null)" style="flex:1; min-width:130px; margin-right:0;">${evOpts}</select>
+        <select onchange="updateMultiToggleEvent(${idx}, null, this.value === 'true')" style="width:95px; margin-right:0;">
+          <option value="true" ${curEnabled ? 'selected' : ''}>Enable</option>
+          <option value="false" ${!curEnabled ? 'selected' : ''}>Disable</option>
+        </select>`;
     } else if (st.action_type === 'play_linein') {
       const curDev = st.action_param || 'default';
       st.action_param = curDev;
@@ -330,6 +342,18 @@ function addMultiEventStep(actionType = 'say_time', actionParam = '', delaySec =
 
 function updateMultiStepField(idx, field, val) {
   if (multiEventSteps[idx]) multiEventSteps[idx][field] = val;
+}
+
+function updateMultiToggleEvent(idx, newName, newEnabled) {
+  const st = multiEventSteps[idx];
+  if (!st) return;
+  let obj = { event_name: '', enabled: false };
+  if (st.action_param && st.action_param.startsWith('{')) {
+    try { obj = JSON.parse(st.action_param); } catch (_) {}
+  }
+  if (newName !== null) obj.event_name = newName;
+  if (newEnabled !== null) obj.enabled = newEnabled;
+  st.action_param = JSON.stringify(obj);
 }
 
 function moveMultiStep(idx, delta) {
@@ -1193,6 +1217,14 @@ async function deleteStep(id) {
 }
 
 async function updateEventFormUI() {
+  const at = document.getElementById('ev-action-type').value;
+
+  // Always show/hide the Multi-Action builder first before any early returns
+  const multiBox = document.getElementById('ev-multi-box');
+  if (multiBox) {
+    multiBox.style.display = (at === 'multi') ? 'block' : 'none';
+  }
+
   const st = document.getElementById('ev-sched-type').value;
   const valInput = document.getElementById('ev-sched-val');
   const daysWrap = document.getElementById('sched-days-wrap');
@@ -1207,7 +1239,6 @@ async function updateEventFormUI() {
   else if (st === 'odd_hours') valInput.placeholder = 'Minute (:00)';
   else valInput.placeholder = 'Time (14:30)';
 
-  const at = document.getElementById('ev-action-type').value;
   const pText = document.getElementById('ev-param-text');
   const pBtn = document.getElementById('btn-ev-browse');
   const pSel = document.getElementById('ev-param-select');
@@ -1293,14 +1324,9 @@ async function updateEventFormUI() {
     pSel.style.display = 'inline-block';
     await populateInputDevices(pSel);
   } else if (at === 'multi') {
-    const multiBox = document.getElementById('ev-multi-box');
-    if (multiBox) {
-      multiBox.style.display = (at === 'multi') ? 'block' : 'none';
-      if (at === 'multi') {
-        await ensureMultiBuilderData();
-        renderMultiEventSteps();
-      }
-    }
+    await ensureMultiBuilderData();
+    renderMultiEventSteps();
+    return;
   }
 }
 
@@ -1484,13 +1510,16 @@ async function openAddEventModal() {
 function closeEventModal() {
   stopCuePreview('ev');
   editingEventID = 0;
+  multiEventSteps = [];
+  const multiBox = document.getElementById('ev-multi-box');
+  if (multiBox) multiBox.style.display = 'none';
   setCueSpeed('ev', '1');
   const modal = document.getElementById('event-modal');
   if (modal) {
     modal.style.display = 'none';
   }
 }
-
+    
 function cancelEditEvent() {
   closeEventModal();
 }
@@ -1499,6 +1528,7 @@ async function editEvent(idx) {
   const e = currentEvents[idx];
   if (!e) return;
   editingEventID = e.id;
+  multiEventSteps = []; // <-- Always clear leftover steps from any previously opened event
 
   document.getElementById('event-modal-title').textContent = 'Edit Scheduled Event';
   document.getElementById('ev-name').value = e.name;
@@ -1609,7 +1639,6 @@ async function editEvent(idx) {
   }
 
   document.getElementById('btn-save-ev').textContent = 'Save Changes';
-  document.getElementById('btn-cancel-ev').style.display = 'inline-block';
 }
 
 function cancelEditEvent() {

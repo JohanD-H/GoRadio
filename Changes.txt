@@ -53,6 +53,7 @@ Added drag-and-drop into the Rotation Steps, Priority Queue, and Multi-Action Ev
 Additional scheduler tests
 Updated README.MD
 Added process priority in Settings
+The multi-event option did not clear on exit, and the enable/disable event option had no Enable or Disable field.
 
 To implement:
 
