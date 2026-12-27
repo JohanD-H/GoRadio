@@ -305,3 +305,7 @@ Enable and start the service:
 - **Web UI Restart:** Click **Restart Server** in the top-right corner of the **Settings** tab (highlighted automatically whenever **Audio Device** or **Web Port** changes) to cleanly close the database, release the port, and relaunch GoRadio.
 - **Terminal Shutdown:** Press `Ctrl+C` to immediately stop active audio playback, checkpoint SQLite WAL journals, and exit cleanly.
 - **Web UI Shutdown:** Click **Shutdown Server** in the top-right corner of the **Settings** tab.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
