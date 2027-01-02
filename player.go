@@ -610,6 +610,7 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 			}()
 
 			// Wait either for natural playback end OR for crossfade handoff to Song B
+			overrunTicks := 0
 			for {
 				select {
 				case err := <-playDoneCh:
@@ -622,6 +623,19 @@ func startPlaybackLoop(db *sql.DB, engine *PlayerEngine, deviceName string) {
 					if crossfadeTriggered.Load() {
 						close(watchStopCh)
 						goto PlaybackFinished
+					}
+					st := engine.GetState()
+					if st.IsPlaying && !st.IsPaused && st.DurationSec > 0 && st.RemainingSec <= 0 {
+						overrunTicks++
+						if overrunTicks >= 50 { // 5.0 seconds past -0:00
+							fmt.Printf("[%s] [WATCHDOG] Track '%s - %s' stalled at -0:00; forcing backend stop and advancing\n",
+								time.Now().Format("15:04:05"), next.Artist, next.Title)
+							backend.Stop()
+							close(watchStopCh)
+							goto PlaybackFinished
+						}
+					} else {
+						overrunTicks = 0
 					}
 				}
 			}

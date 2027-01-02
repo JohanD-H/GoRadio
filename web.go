@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+    "net/http/pprof"
 	"strconv"
 )
 
@@ -128,6 +129,8 @@ func startWebServer(db *sql.DB, engine *PlayerEngine, port int, shutdownCh chan 
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(list)
 	})
+    
+	mux.Handle("/debug/goroutine", pprof.Handler("goroutine"))
 
     registerCartwallRoutes(mux, db, engine)
 

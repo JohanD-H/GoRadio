@@ -173,6 +173,7 @@ func playPCMStreamBus(r io.Reader, deviceName string, getVol func() int, isStopp
 		for i := 0; i < numBufs; i++ {
 			procWaveOutUnprepareHdr.Call(hWaveOut, uintptr(unsafe.Pointer(&headers[i])), unsafe.Sizeof(headers[i]))
 		}
+		procWaveOutClose.Call(hWaveOut)
 	}()
 
 	idx := 0
@@ -198,9 +199,10 @@ func playPCMStreamBus(r io.Reader, deviceName string, getVol func() int, isStopp
 			idx = (idx + 1) % numBufs
 		}
 		if err != nil {
-			// Wait for remaining queued buffers to finish draining
+			// Wait up to 500ms for remaining queued buffers (~138ms max) to finish draining
+			deadline := time.Now().Add(500 * time.Millisecond)
 			for i := 0; i < numBufs; i++ {
-				for (headers[i].Flags&whdrDone) == 0 && !isStopped() {
+				for (headers[i].Flags&whdrDone) == 0 && !isStopped() && time.Now().Before(deadline) {
 					time.Sleep(5 * time.Millisecond)
 				}
 			}

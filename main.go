@@ -25,7 +25,8 @@
     
     // @{ silence = @{ trim_start = $true; trim_end = $true; threshold_db = -48 } } | ConvertTo-Json -Compress)
 
-
+    In case of a crash, and before restarting GoRadio, try: http://localhost:8080/debug/goroutine?debug=2
+    See what is reported: GoRadio will print the exact file name and line number where it is stuck.
 */
 
 package main
